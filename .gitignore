@@ -1,0 +1,21 @@
+# outputs written by the notebooks
+results/
+qc/
+per_file_*/
+*.pdf
+*.png
+
+# data
+*.h5ad
+*.czi
+*.tif
+*.tiff
+*.parquet
+*.csv
+*.zarr/
+stacks/
+
+# environment
+.ipynb_checkpoints/
+__pycache__/
+.DS_Store
