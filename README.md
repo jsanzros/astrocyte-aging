@@ -72,8 +72,6 @@ channels (Fiji: File > Save As > Tiff), keeping the 8-bit values and the channel
 - `abc_aging_atlas.md`: Allen Brain Cell Atlas aging dataset (Jin et al., 2025), used by `senescence_signatures`
 - `sea_ad.md`: SEA-AD multiregion single-nucleus RNA-seq, used by `senescence_signatures`
 
-The raw Xenium outputs (one zip per output folder) and the Xenium Explorer cell selections
-(`regions.zip`) are available in the Stanford Digital Repository: https://doi.org/10.25740/yy071qf8518.
 ## License
 
 MIT; see `LICENSE`.
