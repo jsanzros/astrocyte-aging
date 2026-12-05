@@ -1,0 +1,1657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Xenium Atlas Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap">
+<style>
+/* Layout: a fixed control rail on the left, linked plot panels filling the rest; one screen, no page scroll. */
+:root {
+  --bg: #eef0f3;          /* app ground */
+  --rail: #f8f9fb;        /* control rail */
+  --plot-bg: #fdfdfe;     /* plot ground */
+  --fg: #1a1e26;
+  --fg2: #525a69;
+  --fg3: #7d8594;
+  --line: #d9dde4;
+  --hover: #e7eaef;
+  --accent: #0b6b7c;
+  --accent-soft: #d5ecef;
+  --plot-dim: #e1e3e8;    /* cells removed by a filter */
+  --plot-zero: #cdd0d7;   /* cells with no detected expression */
+  --r0: #f2c14e; --r1: #ee8a3a; --r2: #d9483b; --r3: #a01f52; --r4: #4d0f52;   /* expression ramp, low to high */
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101216; --rail: #171a20; --plot-bg: #0b0c10; --fg: #e7e9ef; --fg2: #a3aab8; --fg3: #737b8a;
+    --line: #292d37; --hover: #222630; --accent: #5cc5d4; --accent-soft: #163a41;
+    --plot-dim: #1d2027; --plot-zero: #2d313b;
+    --r0: #6a1f6b; --r1: #b3305a; --r2: #e4593b; --r3: #f79a2f; --r4: #fbe38a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101216; --rail: #171a20; --plot-bg: #0b0c10; --fg: #e7e9ef; --fg2: #a3aab8; --fg3: #737b8a;
+  --line: #292d37; --hover: #222630; --accent: #5cc5d4; --accent-soft: #163a41;
+  --plot-dim: #1d2027; --plot-zero: #2d313b;
+  --r0: #6a1f6b; --r1: #b3305a; --r2: #e4593b; --r3: #f79a2f; --r4: #fbe38a;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+i.gene { font-style: italic; }
+
+/* ---- top bar ---- */
+.top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  padding: 9px 16px; background: var(--rail); border-bottom: 1px solid var(--line);
+}
+.top h1 { margin: 0; font-size: 14px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.count { color: var(--fg2); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.top .spacer { flex: 1 1 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--plot-bg); }
+.seg button { border: 0; background: none; padding: 4px 11px; color: var(--fg2); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); font-weight: 500; }
+
+/* ---- main split ---- */
+.app { display: grid; grid-template-columns: 304px minmax(0, 1fr); min-height: 0; }
+.rail { background: var(--rail); border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; padding-block: 4px 24px; }
+.rail section { padding: 12px 16px; display: grid; gap: 9px; border-bottom: 1px solid var(--line); }
+.rail section:last-child { border-bottom: 0; }
+.eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg3); margin: 0; }
+.rail .seg { display: flex; }
+.rail .seg button { flex: 1 1 0; }
+select, input[type="search"] {
+  width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--plot-bg);
+}
+.genelist { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--plot-bg); }
+.genelist button { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; padding: 4px 8px; text-align: left; }
+.genelist button:hover, .genelist button[aria-selected="true"] { background: var(--hover); }
+.genelist button[aria-selected="true"] { font-weight: 500; }
+.genelist .pct, .row .n { font-family: var(--mono); font-size: 11px; color: var(--fg3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.genelist .empty { padding: 6px 8px; color: var(--fg3); }
+
+.lhead { display: flex; align-items: baseline; gap: 8px; }
+.lhead .name { font-weight: 500; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 12px; }
+.link:hover { text-decoration: underline; }
+.rows { display: grid; margin-inline: -6px; }
+.rows.scroll { max-height: min(44vh, 420px); overflow-y: auto; }
+.row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; border: 0; background: none; padding: 3px 6px; border-radius: 4px; text-align: left; }
+.row:hover { background: var(--hover); }
+.row .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--c, var(--accent)); border: 1.5px solid var(--c, var(--accent)); }
+.row .lab { overflow-wrap: anywhere; }
+.row[aria-pressed="false"] .sw { background: transparent; border-color: var(--fg3); }
+.row[aria-pressed="false"] .lab { color: var(--fg3); text-decoration: line-through; }
+
+.bar { height: 12px; border-radius: 3px; background: linear-gradient(to right, var(--r0), var(--r1), var(--r2), var(--r3), var(--r4)); }
+.ticks { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.zero { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12px; }
+.zero span.sw { width: 12px; height: 12px; border-radius: 3px; background: var(--plot-zero); flex: none; }
+.note { color: var(--fg2); font-size: 12px; margin: 0; }
+.field { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 10px; color: var(--fg2); }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.check { display: flex; align-items: center; gap: 8px; color: var(--fg2); }
+.check input { accent-color: var(--accent); margin: 0; }
+
+details { border-top: 1px solid var(--line); }
+details:first-of-type { border-top: 0; }
+summary { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 5px; height: 5px; border-right: 1.5px solid var(--fg3); border-bottom: 1.5px solid var(--fg3); transform: rotate(-45deg); flex: none; margin-left: 2px; }
+details[open] > summary::before { transform: rotate(45deg); }
+summary .name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+summary .badge { font-family: var(--mono); font-size: 11px; color: var(--fg3); }
+summary .badge.on { color: var(--fg); background: var(--accent-soft); border-radius: 9px; padding: 0 7px; }
+details .body { display: grid; gap: 6px; padding-bottom: 8px; }
+.filters { display: grid; }
+
+/* ---- plots ---- */
+.stage { position: relative; min-width: 0; min-height: 0; background: var(--plot-bg); }
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.panels { position: absolute; inset: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.panels.stack { grid-auto-flow: row; grid-auto-rows: minmax(0, 1fr); grid-auto-columns: auto; }
+.panel { position: relative; overflow: hidden; touch-action: none; cursor: crosshair; min-width: 0; min-height: 0; }
+.panel + .panel { border-left: 1px solid var(--line); }
+.panels.stack .panel + .panel { border-left: 0; border-top: 1px solid var(--line); }
+.panel.drag { cursor: grabbing; }
+.ptag { position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 8px; z-index: 2; }
+.ptag b { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg2); }
+.chip { border: 1px solid var(--line); background: var(--rail); border-radius: 5px; padding: 1px 8px; font-size: 12px; color: var(--fg2); }
+.chip:hover { color: var(--fg); background: var(--hover); }
+.seclab {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border: 0; background: color-mix(in srgb, var(--plot-bg) 78%, transparent); padding: 0 4px; font-family: var(--mono); font-size: 11px; color: var(--fg2); border-radius: 3px;
+}
+.seclab:hover { color: var(--fg); background: var(--hover); }
+.scale { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 3px; padding: 3px 5px; border-radius: 4px; background: color-mix(in srgb, var(--plot-bg) 78%, transparent); font-family: var(--mono); font-size: 11px; color: var(--fg2); pointer-events: none; }
+.scale i { display: block; height: 5px; border: 1.5px solid var(--fg2); border-top: 0; }
+.ring { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--fg); box-shadow: 0 0 0 1.5px var(--plot-bg); pointer-events: none; }
+.tip {
+  position: fixed; z-index: 20; left: 0; top: 0; pointer-events: none; max-width: min(300px, calc(100vw - 16px));
+  background: var(--rail); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; box-shadow: 0 6px 20px rgb(0 0 0 / .16);
+  display: grid; gap: 2px; font-size: 12px;
+}
+.tip .hl { display: flex; align-items: center; gap: 7px; font-weight: 500; font-size: 13px; padding-bottom: 3px; }
+.tip .hl .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.tip .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
+.tip .kv span:nth-child(odd) { color: var(--fg3); }
+.tip .kv span:nth-child(even) { overflow-wrap: anywhere; }
+.status { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--plot-bg); z-index: 5; }
+.status b { font-size: 14px; }
+.status p { margin: 0; color: var(--fg2); max-width: 46ch; }
+.status code { font-family: var(--mono); font-size: 12px; }
+.status .pick { justify-self: center; cursor: pointer; padding: 6px 14px; font-size: 13px; color: var(--fg); background: var(--accent-soft); border-color: var(--accent); }
+
+/* ---- view switch, export ---- */
+.top .seg.views button { padding: 4px 14px; }
+.btn { border: 1px solid var(--line); background: var(--plot-bg); border-radius: 6px; padding: 5px 10px; color: var(--fg); text-align: center; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent-soft); border-color: var(--accent); font-weight: 500; }
+.btnrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
+
+/* ---- marker genes (volcano) ---- */
+:root { --up: #ec4647; --down: #257de0; --ns: #c3c7cf; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --up: #eb6263; --down: #338ced; --ns: #474c57; } }
+:root[data-theme="dark"] { --up: #eb6263; --down: #338ced; --ns: #474c57; }
+.destage { display: grid; grid-template-columns: minmax(0, 1fr) 330px; min-width: 0; min-height: 0; background: var(--plot-bg); }
+.deplot { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#volcano { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
+.detable { border-left: 1px solid var(--line); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--rail); }
+.detable .head { padding: 12px 14px 8px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+.detable .seg { display: flex; }
+.detable .seg button { flex: 1 1 0; }
+.tscroll { overflow-y: auto; min-height: 0; }
+table.genes { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.genes th { position: sticky; top: 0; background: var(--rail); text-align: right; font-weight: 500; color: var(--fg3); padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 11px; white-space: nowrap; }
+table.genes th:first-child, table.genes td:first-child { text-align: left; padding-left: 14px; }
+table.genes td { text-align: right; padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); font-family: var(--mono); font-size: 11.5px; }
+table.genes td:first-child { font-family: var(--sans); font-style: italic; font-size: 12.5px; }
+table.genes tr { cursor: pointer; }
+table.genes tbody tr:hover { background: var(--hover); }
+table.genes tr.pin td:first-child { font-weight: 600; }
+table.genes tr.pin { background: var(--accent-soft); }
+table.genes td.go button { border: 0; background: none; color: var(--accent); padding: 0 2px; font-size: 12px; }
+.detable .foot { padding: 8px 14px; border-top: 1px solid var(--line); color: var(--fg3); font-size: 11.5px; }
+.pins { display: flex; flex-wrap: wrap; gap: 4px; }
+.pins .chip { font-style: italic; }
+.pins .chip b { font-style: normal; margin-left: 4px; font-weight: 400; color: var(--fg3); }
+.method { font-size: 11.5px; color: var(--fg2); margin: 0; line-height: 1.5; }
+
+/* ---- dot plot ---- */
+.dpstage { position: relative; min-width: 0; min-height: 0; overflow: auto; background: var(--plot-bg); }
+#dotplot { display: block; margin: 0 auto; }
+#dotplot .gl { cursor: pointer; }
+#dotplot .gl:hover { text-decoration: underline; }
+textarea { width: 100%; min-height: 54px; resize: vertical; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--plot-bg); font: 12px/1.4 var(--mono); }
+@media (max-width: 1100px) { .destage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 62%) minmax(0, 38%); } .detable { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 54%) minmax(0, 46%); }
+  .destage { grid-row: 1; }
+  .stage { grid-row: 1; }
+  .rail { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Atlas</h1>
+  <span class="count" id="count"></span>
+  <div class="seg views" id="viewToggle" role="group" aria-label="View">
+    <button type="button" data-view="atlas" aria-pressed="true">Atlas</button>
+    <button type="button" data-view="de" aria-pressed="false">Aging DEG</button>
+    <button type="button" data-view="dp" aria-pressed="false">Dot plot</button>
+  </div>
+  <span class="spacer"></span>
+  <div class="seg" id="panelToggle" role="group" aria-label="Panels shown"></div>
+  <button type="button" class="btn" id="themeBtn" title="Switch between automatic, light and dark theme">Theme: auto</button>
+</header>
+
+<div class="app" id="atlasView">
+  <aside class="rail" aria-label="Controls">
+    <section>
+      <p class="eyebrow">Color cells by</p>
+      <div class="seg" role="group" aria-label="Color source">
+        <button type="button" id="modeObs" aria-pressed="true">Cell property</button>
+        <button type="button" id="modeGene" aria-pressed="false">Gene</button>
+      </div>
+      <select id="colorSelect" aria-label="Cell property"></select>
+      <input type="search" id="geneInput" placeholder="Search genes" autocomplete="off" spellcheck="false" aria-label="Search genes" hidden>
+      <ul class="genelist" id="geneList" hidden></ul>
+    </section>
+    <section id="legend" aria-live="polite"></section>
+    <section>
+      <div class="lhead"><p class="eyebrow name">Filter cells</p><button type="button" class="link" id="resetFilters" hidden>Clear all</button></div>
+      <div class="filters" id="filters"></div>
+    </section>
+    <section>
+      <p class="eyebrow">Display</p>
+      <label class="field">Point size <input type="range" id="size" min="0.4" max="4" step="0.1" value="1.0"></label>
+      <label class="field">Opacity <input type="range" id="alpha" min="0.1" max="1" step="0.05" value="0.9"></label>
+      <label class="check"><input type="checkbox" id="showDim" checked> Keep filtered-out cells in gray</label>
+    </section>
+    <section>
+      <p class="eyebrow">Export</p>
+      <button type="button" class="btn primary" id="exportAtlas">Download figure (PNG, 3×)</button>
+      <p class="note">Saves the panels as shown, with the legend and scale bar. Switch to the light theme first for a white background.</p>
+    </section>
+  </aside>
+
+  <main class="stage" id="stage">
+    <canvas id="gl"></canvas>
+    <div class="panels" id="panels"></div>
+    <div class="status" id="status"><b>Loading atlas</b><p id="statusText">Reading cell table</p></div>
+  </main>
+</div>
+
+<div class="app" id="deView" hidden>
+  <aside class="rail" aria-label="Marker gene controls">
+    <section>
+      <p class="eyebrow">Comparison</p>
+      <select id="deGroup" aria-label="Cell type"></select>
+      <div class="seg" role="group" aria-label="Contrast" id="deCon">
+        <button type="button" data-con="24 vs 6 mo" aria-pressed="true">24 vs 6 mo</button>
+        <button type="button" data-con="12 vs 6 mo" aria-pressed="false">12 vs 6 mo</button>
+      </div>
+      <p class="method" id="deCompare"></p>
+    </section>
+    <section>
+      <p class="eyebrow">Significance thresholds</p>
+      <label class="field">|log<sub>2</sub>FC| ≥ <input type="range" id="deLfc" min="0" max="4" step="0.25" value="1"></label>
+      <div class="ticks"><span>0</span><span id="deLfcVal">1</span><span>4</span></div>
+      <label class="field">Adj. P &lt;
+        <select id="deQ" aria-label="Adjusted P threshold">
+          <option value="1.30103" selected>0.05</option><option value="2">0.01</option><option value="3">0.001</option>
+          <option value="10">1e−10</option><option value="50">1e−50</option><option value="100">1e−100</option>
+        </select></label>
+      <p class="note" id="deCounts"></p>
+    </section>
+    <section>
+      <p class="eyebrow">Display</p>
+      <label class="field">y axis
+        <select id="deY" aria-label="y axis scale"><option value="lin" selected>linear</option><option value="log">log scale</option></select></label>
+      <label class="field">Labels / side <input type="range" id="deN" min="0" max="25" step="1" value="10"></label>
+      <input type="search" id="deSearch" placeholder="Label a gene (Enter)" autocomplete="off" spellcheck="false" aria-label="Label a gene" list="deGeneList">
+      <datalist id="deGeneList"></datalist>
+      <div class="pins" id="dePins"></div>
+      <p class="note">Hover a point for details. Click to add or remove its label. Double-click to show the gene in the atlas.</p>
+    </section>
+    <section>
+      <p class="eyebrow">Export</p>
+      <div class="btnrow">
+        <button type="button" class="btn primary" id="deSvg">SVG</button>
+        <button type="button" class="btn" id="dePng">PNG 300 dpi</button>
+        <button type="button" class="btn" id="deCsv">Table CSV</button>
+      </div>
+      <p class="note">SVG is vector and editable in Illustrator or Inkscape. Gene labels are italic, set in Arial.</p>
+    </section>
+    <section>
+      <p class="eyebrow">Method</p>
+      <p class="method" id="deMethod"></p>
+    </section>
+  </aside>
+  <main class="destage">
+    <div class="deplot" id="dePlot"><svg id="volcano" role="img" aria-label="Volcano plot"></svg>
+      <div class="status" id="deStatus"><b>Loading aging DEG</b><p>Reading age_de.json</p></div></div>
+    <div class="detable">
+      <div class="head">
+        <div class="seg" role="group" aria-label="Direction">
+          <button type="button" data-dir="up" aria-pressed="true">Up with age</button>
+          <button type="button" data-dir="down" aria-pressed="false">Down with age</button>
+        </div>
+      </div>
+      <div class="tscroll"><table class="genes"><thead><tr><th>Gene</th><th>log₂FC</th><th>−log₁₀ q</th><th title="DESeq2 baseMean">Mean count</th><th title="Wald statistic">Wald</th><th></th></tr></thead><tbody id="deRows"></tbody></table></div>
+      <div class="foot" id="deFoot"></div>
+    </div>
+  </main>
+</div>
+<div class="app" id="dpView" hidden>
+  <aside class="rail" aria-label="Dot plot controls">
+    <section>
+      <p class="eyebrow">Groups</p>
+      <div class="seg" role="group" aria-label="Annotation level" id="dpLevel">
+        <button type="button" data-level="Major cell type" aria-pressed="true">Major cell types</button>
+        <button type="button" data-level="Astrocyte subtype" aria-pressed="false">Astrocyte subtypes</button>
+      </div>
+    </section>
+    <section>
+      <p class="eyebrow">Marker selection</p>
+      <label class="field">Per group <input type="range" id="dpN" min="1" max="10" step="1" value="5"></label>
+      <div class="ticks"><span>1</span><span id="dpNVal">5</span><span>10</span></div>
+      <label class="field">Min % in group <input type="range" id="dpMin" min="0" max="80" step="5" value="30"></label>
+      <div class="ticks"><span>0%</span><span id="dpMinVal">30%</span><span>80%</span></div>
+      <label class="field">Rank by
+        <select id="dpRank" aria-label="Rank markers by">
+          <option value="ratio" selected>pct ratio (% in ÷ % ref)</option>
+          <option value="pin">% in group</option>
+          <option value="z">Wilcoxon z</option>
+          <option value="lfc">log2 fold change</option>
+        </select></label>
+      <p class="method">Candidates: higher in the group (adj. P &lt; 0.01, log<sub>2</sub>FC ≥ 1) and detected in at least the minimum % of its cells. Each gene is used for one group only.</p>
+      <label class="eyebrow" for="dpCustom" style="margin-top:4px">Custom genes (replaces automatic picks)</label>
+      <textarea id="dpCustom" placeholder="e.g. Gfap, Aqp4, Slc1a3, Gja1" spellcheck="false"></textarea>
+    </section>
+    <section>
+      <p class="eyebrow">Display</p>
+      <label class="field">Colormap
+        <select id="dpCmap" aria-label="Colormap">
+          <option value="blues" selected>Blues</option><option value="viridis">viridis</option><option value="magma">magma</option><option value="reds">Reds</option>
+          <option value="bwr">bwr (z-score)</option><option value="rdbu">RdBu_r (z-score)</option></select></label>
+      <label class="field">Scale
+        <select id="dpScale" aria-label="Color scale"><option value="gene" selected>scaled per gene (0–1)</option><option value="raw">mean log expression</option></select></label>
+      <label class="check"><input type="checkbox" id="dpT"> Genes as rows</label>
+      <label class="check"><input type="checkbox" id="dpLab"> Print % inside dots</label>
+      <p class="note">Hover a dot for values. Click a gene name, or double-click a dot, to see the gene in the atlas.</p>
+    </section>
+    <section>
+      <p class="eyebrow">Export</p>
+      <div class="btnrow">
+        <button type="button" class="btn primary" id="dpSvg">SVG</button>
+        <button type="button" class="btn" id="dpPng">PNG 300 dpi</button>
+        <button type="button" class="btn" id="dpCsv">Values CSV</button>
+      </div>
+    </section>
+  </aside>
+  <main class="dpstage" id="dpStage"><svg id="dotplot" role="img" aria-label="Marker gene dot plot"></svg>
+    <div class="status" id="dpStatus"><b>Loading marker genes</b><p>Reading de.json</p></div></main>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(() => {
+'use strict';
+const DATA_URL = 'data-spatial-viewer/';            // folder written by export_atlas.py, relative to this page
+const GENE_CACHE = 24;               // decoded genes kept in memory
+
+const $ = (s) => document.querySelector(s);
+const nf = new Intl.NumberFormat('en-US');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (props) for (const k in props) {
+    if (k === 'class') e.className = props[k];
+    else if (k === 'text') e.textContent = props[k];
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]);
+    else if (props[k] !== undefined && props[k] !== null) e.setAttribute(k, props[k]);
+  }
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+}
+const sig = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+
+const S = {
+  meta: null, n: 0, emb: [], cats: new Map(), nums: new Map(), genes: new Map(),
+  flags: null, vals: null, nShown: 0,
+  color: null,              // {kind:'cat'|'num'|'gene', name, col?, lo, hi, vmin, vmax, zero}
+  hi: -1, size: 1.0, alpha: 0.9, showDim: true, hover: -1, token: 0,
+};
+let gl, prog, U = {}, bufVal, bufFlag, texPal, texRamp, theme = {}, dirty = false;
+
+/* ---------- loading ---------- */
+// When the page is opened by double-click there is no web server, so the viewer picks the data folder
+// once and every file is then read from disk through this map (path inside data-spatial-viewer/ -> File).
+const LOCAL = new Map();
+async function readData(path) {
+  if (LOCAL.size) {
+    const f = LOCAL.get(path);
+    if (!f) throw new Error(`${path} is missing from the chosen folder.`);
+    return f.arrayBuffer();
+  }
+  const r = await fetch(DATA_URL + path);
+  if (!r.ok) throw new Error(`${path} could not be loaded (HTTP ${r.status}).`);
+  return r.arrayBuffer();
+}
+async function loadBin(path, bytes) {
+  let buf = await readData(path);
+  if (buf.byteLength !== bytes) {    // gzip-compressed by the exporter, unless the server already unpacked it
+    buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    if (buf.byteLength !== bytes) throw new Error(`${path} does not match meta.json (${buf.byteLength} bytes, expected ${bytes}). Re-run the export.`);
+  }
+  return buf;
+}
+function askForFolder(note) {
+  const input = h('input', { type: 'file', id: 'folderInput', webkitdirectory: '', multiple: '', hidden: '' });
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    // keys relative to the chosen folder; accept either the data folder itself or the folder that contains it
+    let entries = files.map((f) => [f.webkitRelativePath.split('/').slice(1).join('/'), f]);
+    if (!entries.some(([k]) => k === 'meta.json') && entries.some(([k]) => k === DATA_URL + 'meta.json'))
+      entries = entries.filter(([k]) => k.startsWith(DATA_URL)).map(([k, f]) => [k.slice(DATA_URL.length), f]);
+    LOCAL.clear();
+    for (const [k, f] of entries) LOCAL.set(k, f);
+    if (!LOCAL.has('meta.json')) { LOCAL.clear(); return askForFolder('That folder has no meta.json. Choose the "data-spatial-viewer" folder that sits next to spatial-viewer.html.'); }
+    $('#status').replaceChildren(h('b', { text: 'Loading atlas' }), h('p', { id: 'statusText', text: 'Reading cell table' }));
+    boot().catch((e) => fail('Something went wrong', e.message));
+  });
+  const local = location.protocol === 'file:';
+  $('#status').hidden = false;
+  $('#status').replaceChildren(
+    h('b', { text: local ? 'Choose the data folder' : 'No atlas data found' }),
+    h('p', { text: note || (local
+      ? 'This page was opened straight from your computer, so it cannot read the data folder by itself. Choose the "data-spatial-viewer" folder that sits next to spatial-viewer.html. Nothing is uploaded; the files are read on this computer.'
+      : `This page reads ${DATA_URL}meta.json next to it. Put the "data-spatial-viewer" folder beside this page, or choose it here.`) }),
+    h('label', { class: 'chip pick', for: 'folderInput', text: 'Choose data folder', tabindex: '0',
+      onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); input.click(); } } }),
+    input);
+}
+function fail(title, msg) {
+  $('#status').hidden = false;
+  $('#status').replaceChildren(h('b', { text: title }), h('p', { text: msg }));
+}
+
+async function boot() {
+  let meta;
+  try {
+    meta = JSON.parse(new TextDecoder().decode(await readData('meta.json')));
+  } catch (e) {
+    return askForFolder();
+  }
+  S.meta = meta; S.n = meta.n_cells;
+  document.title = meta.title || document.title;
+  $('#title').textContent = meta.title || 'Atlas';
+  $('#statusText').textContent = `Loading ${nf.format(S.n)} cells`;
+
+  if (!initGL()) return fail('WebGL 2 is not available', 'This viewer draws cells on the GPU. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration turned on.');
+  try {
+    const catMeta = meta.obs.filter((o) => o.type === 'cat');
+    const [embBufs, catBufs] = await Promise.all([
+      Promise.all(meta.embeddings.map((e) => loadBin(e.file, S.n * 8))),
+      Promise.all(catMeta.map((o) => loadBin(o.file, S.n))),
+    ]);
+    meta.embeddings.forEach((e, i) => S.emb.push(makeEmbedding(e, new Float32Array(embBufs[i]))));
+    catMeta.forEach((o, i) => S.cats.set(o.name, { meta: o, codes: new Uint8Array(catBufs[i]), hidden: new Uint8Array(o.categories.length), nHidden: 0 }));
+  } catch (e) { return fail('The atlas data could not be loaded', e.message); }
+  meta.obs.filter((o) => o.type === 'num').forEach((o) => S.nums.set(o.name, { meta: o, vals: null }));
+
+  S.flags = new Uint8Array(S.n).fill(1); S.nShown = S.n;
+  S.vals = new Float32Array(S.n);
+  bufVal = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufVal); gl.bufferData(gl.ARRAY_BUFFER, S.vals, gl.DYNAMIC_DRAW);
+  bufFlag = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bufFlag); gl.bufferData(gl.ARRAY_BUFFER, S.flags, gl.DYNAMIC_DRAW);
+  S.emb.forEach(makeVAO);
+
+  buildPanels(); buildControls(); readTheme();
+  new ResizeObserver(layout).observe($('#stage'));
+  layout();
+  const first = meta.default_color && S.cats.has(meta.default_color) ? meta.default_color : (S.cats.keys().next().value || (S.nums.keys().next().value));
+  if (first) await setColorObs(first);
+  updateCount();
+  $('#status').hidden = true;
+  requestDraw();
+}
+
+/* ---------- embeddings, picking grid ---------- */
+function makeEmbedding(m, xy) {
+  const b = m.bounds, G = 256, n = S.n;
+  const w = (b[2] - b[0]) || 1, hgt = (b[3] - b[1]) || 1;
+  const start = new Uint32Array(G * G + 1), bin = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = xy[2 * i], y = xy[2 * i + 1];
+    if (!(x < 1e37)) { bin[i] = -1; continue; }
+    const gx = clamp(Math.floor((x - b[0]) / w * G), 0, G - 1), gy = clamp(Math.floor((y - b[1]) / hgt * G), 0, G - 1);
+    bin[i] = gy * G + gx; start[bin[i] + 1]++;
+  }
+  for (let k = 0; k < G * G; k++) start[k + 1] += start[k];
+  const cur = start.slice(0, G * G), items = new Uint32Array(n);
+  for (let i = 0; i < n; i++) if (bin[i] >= 0) items[cur[bin[i]]++] = i;
+  // typical spacing between neighbouring cells, from the area the cells actually occupy
+  let occ = 0, valid = 0;
+  for (let k = 0; k < G * G; k++) { const c = start[k + 1] - start[k]; if (c) { occ++; valid += c; } }
+  const spacing = Math.sqrt(occ * (w / G) * (hgt / G) / Math.max(valid, 1));
+  return { m, xy, spacing, grid: { G, start, items, w, hgt }, view: { cx: 0, cy: 0, k: 1 }, kfit: 1, shown: true, el: null, rect: null, vao: null, fitted: false };
+}
+function pick(E, x, y, r) {
+  const g = E.grid, b = E.m.bounds, G = g.G;
+  const x0 = clamp(Math.floor((x - r - b[0]) / g.w * G), 0, G - 1), x1 = clamp(Math.floor((x + r - b[0]) / g.w * G), 0, G - 1);
+  const y0 = clamp(Math.floor((y - r - b[1]) / g.hgt * G), 0, G - 1), y1 = clamp(Math.floor((y + r - b[1]) / g.hgt * G), 0, G - 1);
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return -1;
+  let best = -1, bd = r * r;
+  for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+    const k = gy * G + gx;
+    for (let p = g.start[k], e = g.start[k + 1]; p < e; p++) {
+      const i = g.items[p]; if (!S.flags[i]) continue;
+      const dx = E.xy[2 * i] - x, dy = E.xy[2 * i + 1] - y, d = dx * dx + dy * dy;
+      if (d <= bd) { bd = d; best = i; }
+    }
+  }
+  return best;
+}
+const toScreen = (E, x, y) => [(x - E.view.cx) * E.view.k + E.rect.w / 2, (E.m.y_down ? (y - E.view.cy) : (E.view.cy - y)) * E.view.k + E.rect.h / 2];
+const toData = (E, sx, sy) => [E.view.cx + (sx - E.rect.w / 2) / E.view.k, E.view.cy + (E.m.y_down ? 1 : -1) * (sy - E.rect.h / 2) / E.view.k];
+function fitTo(E, b, pad) {
+  const w = (b[2] - b[0]) || 1, hh = (b[3] - b[1]) || 1;
+  E.view.k = Math.min(E.rect.w / w, (E.rect.h - 34) / hh) * (pad || 0.92);
+  E.view.cx = (b[0] + b[2]) / 2;
+  E.view.cy = (b[1] + b[3]) / 2 + (E.m.y_down ? -1 : 1) * 12 / E.view.k;   // leave room for the panel tag
+}
+
+/* ---------- WebGL ---------- */
+const VS = `#version 300 es
+in vec2 a_pos; in float a_val; in float a_flag;
+uniform vec2 u_center, u_scale; uniform float u_size, u_alpha, u_vmin, u_vmax;
+uniform int u_mode, u_pass, u_zero, u_hi;
+uniform vec4 u_dim, u_base; uniform sampler2D u_pal, u_ramp;
+out vec4 v_col;
+void main() {
+  bool vis = a_flag > 0.5; bool keep; vec4 col;
+  if (u_pass == 0) { keep = !vis; col = u_dim; }
+  else if (u_mode == 0) {
+    int c = int(a_val + 0.5);
+    bool lit = u_hi < 0 || c == u_hi;
+    keep = vis && ((u_pass == 2) == lit);
+    col = texelFetch(u_pal, ivec2(c, 0), 0); col.a = u_alpha;
+    if (!lit) col = u_dim;
+  } else {
+    bool base = a_val < -1.0e29 || (u_zero == 1 && a_val <= 0.0);
+    keep = vis && ((u_pass == 1) == base);
+    float t = clamp((a_val - u_vmin) / max(u_vmax - u_vmin, 1.0e-9), 0.0, 1.0);
+    col = base ? u_base : vec4(texture(u_ramp, vec2(t * (255.0 / 256.0) + 0.5 / 256.0, 0.5)).rgb, u_alpha);
+  }
+  v_col = col;
+  gl_PointSize = u_size;
+  gl_Position = keep ? vec4((a_pos - u_center) * u_scale, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+const FS = `#version 300 es
+precision mediump float;
+in vec4 v_col; uniform float u_round; out vec4 o;
+void main() {
+  if (u_round > 0.5) { vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; }
+  o = v_col;
+}`;
+function initGL() {
+  gl = $('#gl').getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return false;
+  const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  ['a_pos', 'a_val', 'a_flag'].forEach((a, i) => gl.bindAttribLocation(prog, i, a));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  for (const u of ['u_center', 'u_scale', 'u_size', 'u_alpha', 'u_vmin', 'u_vmax', 'u_mode', 'u_pass', 'u_zero', 'u_hi', 'u_dim', 'u_base', 'u_pal', 'u_ramp', 'u_round']) U[u] = gl.getUniformLocation(prog, u);
+  const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v); return t; };
+  texPal = tex(0); texRamp = tex(1);
+  gl.uniform1i(U.u_pal, 0); gl.uniform1i(U.u_ramp, 1);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+  setPalette(['#888888']);
+  return true;
+}
+function makeVAO(E) {
+  E.vao = gl.createVertexArray(); gl.bindVertexArray(E.vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, E.xy, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufVal); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufFlag); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.UNSIGNED_BYTE, false, 0, 0);
+  gl.bindVertexArray(null);
+}
+const hex = (s) => { s = s.trim().replace('#', ''); if (s.length === 3) s = s.replace(/./g, '$&$&'); return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16) || 0); };
+function setPalette(colors) {
+  const px = new Uint8Array(256 * 4);
+  colors.slice(0, 256).forEach((c, i) => { const [r, g, b] = hex(c); px.set([r, g, b, 255], i * 4); });
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texPal);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+}
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement), v = (n) => hex(cs.getPropertyValue(n));
+  theme = { bg: v('--plot-bg'), dim: v('--plot-dim'), zero: v('--plot-zero') };
+  const stops = [0, 1, 2, 3, 4].map((i) => v('--r' + i)), px = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255 * 4, a = Math.min(3, Math.floor(t)), f = t - a;
+    for (let c = 0; c < 3; c++) px[i * 4 + c] = Math.round(stops[a][c] + (stops[a + 1][c] - stops[a][c]) * f);
+    px[i * 4 + 3] = 255;
+  }
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texRamp);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  requestDraw();
+}
+function requestDraw() { if (!dirty) { dirty = true; requestAnimationFrame(draw); } }
+function pointPx(E) {   // points keep a fixed size in data units, so they grow with zoom the way cells do
+  return clamp(E.spacing * E.view.k * S.size, 1, 64);
+}
+function draw() {
+  dirty = false;
+  if (!S.color) return;
+  const cv = gl.canvas, dpr = S.exportDpr || Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.max(1, Math.round(cv.clientWidth * dpr)), H = Math.max(1, Math.round(cv.clientHeight * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const f = (c, a) => [c[0] / 255, c[1] / 255, c[2] / 255, a];
+  gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, W, H);
+  gl.clearColor(...f(theme.bg, 1)); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.SCISSOR_TEST);
+  const c = S.color, cont = c.kind !== 'cat';
+  gl.uniform1i(U.u_mode, cont ? 1 : 0); gl.uniform1i(U.u_zero, c.zero ? 1 : 0); gl.uniform1i(U.u_hi, cont ? -1 : S.hi);
+  gl.uniform1f(U.u_vmin, c.vmin || 0); gl.uniform1f(U.u_vmax, c.vmax || 1); gl.uniform1f(U.u_alpha, S.alpha);
+  gl.uniform4f(U.u_dim, ...f(theme.dim, 1)); gl.uniform4f(U.u_base, ...f(theme.zero, Math.min(1, S.alpha + 0.1)));
+  for (const E of S.emb) {
+    if (!E.shown || !E.rect || E.rect.w < 2) continue;
+    const r = E.rect, x = Math.round(r.x * dpr), y = Math.round(H - (r.y + r.h) * dpr), w = Math.round(r.w * dpr), hh = Math.round(r.h * dpr);
+    gl.viewport(x, y, w, hh); gl.scissor(x, y, w, hh);
+    const px = pointPx(E) * dpr;
+    gl.uniform2f(U.u_center, E.view.cx, E.view.cy);
+    gl.uniform2f(U.u_scale, 2 * E.view.k / r.w, (E.m.y_down ? -2 : 2) * E.view.k / r.h);
+    gl.uniform1f(U.u_size, px); gl.uniform1f(U.u_round, px >= 4 ? 1 : 0);
+    gl.bindVertexArray(E.vao);
+    if (S.showDim && S.nShown < S.n) { gl.uniform1i(U.u_pass, 0); gl.drawArrays(gl.POINTS, 0, S.n); }
+    if (cont || S.hi >= 0) { gl.uniform1i(U.u_pass, 1); gl.drawArrays(gl.POINTS, 0, S.n); }
+    gl.uniform1i(U.u_pass, 2); gl.drawArrays(gl.POINTS, 0, S.n);
+    overlays(E);
+  }
+  gl.bindVertexArray(null);
+}
+
+/* ---------- panels ---------- */
+function buildPanels() {
+  const host = $('#panels'), tog = $('#panelToggle');
+  for (const E of S.emb) {
+    const fit = h('button', { type: 'button', class: 'chip', text: 'Fit', title: 'Reset the view', onclick: () => { fitTo(E, E.m.bounds); requestDraw(); } });
+    E.ring = h('div', { class: 'ring', hidden: '' });
+    E.el = h('div', { class: 'panel' }, h('div', { class: 'ptag' }, h('b', { text: E.m.name }), fit), E.ring);
+    if (E.m.kind === 'spatial') {
+      E.labels = (S.meta.sections ? S.meta.sections.items : []).map((s) => {
+        const b = h('button', { type: 'button', class: 'seclab', text: s.label, title: `${s.label}: ${nf.format(s.n)} cells. Click to zoom.`, onclick: () => { fitTo(E, s.bbox, 0.86); requestDraw(); } });
+        E.el.append(b); return { s, b };
+      });
+      if (E.m.unit) { E.scale = h('div', { class: 'scale' }, h('span'), h('i')); E.el.append(E.scale); }
+    }
+    host.append(E.el); wirePanel(E);
+    E.btn = h('button', { type: 'button', 'aria-pressed': 'true', text: E.m.name, onclick: () => {
+      if (E.shown && S.emb.filter((x) => x.shown).length === 1) return;     // keep at least one panel
+      E.shown = !E.shown; E.btn.setAttribute('aria-pressed', String(E.shown)); E.el.hidden = !E.shown; layout();
+    } });
+    tog.append(E.btn);
+  }
+  if (S.emb.length < 2) tog.hidden = true;
+}
+function layout() {
+  const st = $('#stage'), sr = st.getBoundingClientRect(), n = S.emb.filter((e) => e.shown).length;
+  const stack = n > 1 && sr.width < 640 * (n - 1) + 80 && sr.height > sr.width * 0.8;
+  $('#panels').classList.toggle('stack', stack);
+  // the spatial grid is usually wider than a UMAP, so give it more of the row
+  $('#panels').style.gridTemplateColumns = stack ? '' : S.emb.filter((e) => e.shown).map((e) => (e.m.kind === 'spatial' && n > 1 ? 'minmax(0, 1.5fr)' : 'minmax(0, 1fr)')).join(' ');
+  for (const E of S.emb) {
+    if (!E.shown) { E.rect = null; continue; }
+    const r = E.el.getBoundingClientRect(), old = E.kfit;
+    E.rect = { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+    if (r.width < 2 || r.height < 2) continue;
+    const b = E.m.bounds;
+    E.kfit = Math.min(r.width / ((b[2] - b[0]) || 1), (r.height - 34) / ((b[3] - b[1]) || 1)) * 0.92;
+    if (!E.fitted) { fitTo(E, b); E.fitted = true; } else E.view.k *= E.kfit / old;
+  }
+  requestDraw();
+}
+function overlays(E) {
+  const r = E.rect;
+  if (E.labels) for (const { s, b } of E.labels) {
+    const top = E.m.y_down ? s.bbox[1] : s.bbox[3];
+    const [sx, sy] = toScreen(E, (s.bbox[0] + s.bbox[2]) / 2, top), wpx = (s.bbox[2] - s.bbox[0]) * E.view.k;
+    const on = sx > -40 && sx < r.w + 40 && sy > 30 && sy < r.h + 10;
+    b.hidden = !on;
+    const text = s.label.length * 6.9 + 10 > wpx ? s.name : s.label;      // fall back to the short name when the section is small
+    if (b.textContent !== text) b.textContent = text;
+    if (on) { b.style.transform = `translate(${sx.toFixed(1)}px, ${(sy - 3).toFixed(1)}px) translate(-50%, -100%)`; b.style.maxWidth = Math.max(44, wpx) + 'px'; }
+  }
+  if (E.scale) {
+    const raw = 96 / E.view.k, p = Math.pow(10, Math.floor(Math.log10(raw))), len = [5, 2, 1].map((m) => m * p).find((v) => v <= raw) || p;
+    E.scale.lastChild.style.width = (len * E.view.k).toFixed(1) + 'px';
+    const mm = (E.m.unit === 'µm' || E.m.unit === 'um') && len >= 1000;
+    E.scale.firstChild.textContent = mm ? `${len / 1000} mm` : `${len >= 1 ? len : +len.toPrecision(1)} ${E.m.unit}`;
+  }
+  const i = S.hover;
+  if (i >= 0) {
+    const [sx, sy] = toScreen(E, E.xy[2 * i], E.xy[2 * i + 1]);
+    const on = sx >= 0 && sx <= r.w && sy >= 0 && sy <= r.h;
+    E.ring.hidden = !on; if (on) E.ring.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+  } else E.ring.hidden = true;
+}
+function wirePanel(E) {
+  const el = E.el, pts = new Map(); let moved = false, pinch = 0;
+  const local = (ev) => { const r = el.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  const zoomAt = (sx, sy, f) => {
+    const [dx, dy] = toData(E, sx, sy);
+    E.view.k = clamp(E.view.k * f, E.kfit * 0.4, E.kfit * 4000);
+    const [nx, ny] = toData(E, sx, sy);
+    E.view.cx += dx - nx; E.view.cy += dy - ny; requestDraw();
+  };
+  el.addEventListener('wheel', (ev) => { ev.preventDefault(); const [x, y] = local(ev); zoomAt(x, y, Math.exp(-ev.deltaY * (ev.deltaMode ? 0.05 : 0.0016))); }, { passive: false });
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.target.closest('button')) return;
+    el.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, local(ev)); moved = false; pinch = 0; hideTip();
+  });
+  el.addEventListener('pointermove', (ev) => {
+    const p = local(ev);
+    if (!pts.has(ev.pointerId)) { if (ev.pointerType === 'mouse') hoverAt(E, p[0], p[1], ev); return; }
+    const prev = pts.get(ev.pointerId); pts.set(ev.pointerId, p);
+    if (pts.size === 1) {
+      const dx = p[0] - prev[0], dy = p[1] - prev[1];
+      if (Math.abs(dx) + Math.abs(dy) > 0) { moved = true; el.classList.add('drag'); }
+      E.view.cx -= dx / E.view.k; E.view.cy -= (E.m.y_down ? 1 : -1) * dy / E.view.k; requestDraw();
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch);
+      pinch = d; moved = true;
+    }
+  });
+  const up = (ev) => {
+    if (!pts.has(ev.pointerId)) return;
+    const p = pts.get(ev.pointerId); pts.delete(ev.pointerId); pinch = 0; el.classList.remove('drag');
+    if (!moved && ev.type === 'pointerup' && ev.pointerType !== 'mouse') hoverAt(E, p[0], p[1], ev);   // tap to inspect
+  };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('pointerleave', () => { if (!pts.size) { S.hover = -1; hideTip(); requestDraw(); } });
+  el.addEventListener('dblclick', (ev) => {
+    if (ev.target.closest('button')) return;
+    const [x, y] = toData(E, ...local(ev));
+    const s = E.labels && E.labels.map((l) => l.s).find((s) => x >= s.bbox[0] && x <= s.bbox[2] && y >= s.bbox[1] && y <= s.bbox[3]);
+    if (s && E.view.k < E.kfit * 1.8) fitTo(E, s.bbox, 0.86); else fitTo(E, E.m.bounds);
+    requestDraw();
+  });
+}
+
+/* ---------- hover ---------- */
+function hoverAt(E, sx, sy, ev) {
+  const [x, y] = toData(E, sx, sy), i = pick(E, x, y, Math.max(7, pointPx(E)) / E.view.k);
+  if (i === S.hover && i < 0) return;
+  S.hover = i; requestDraw();
+  if (i < 0) return hideTip();
+  const tip = $('#tip'), c = S.color, kids = [];
+  if (c.kind === 'cat') {
+    const code = c.col.codes[i];
+    kids.push(h('div', { class: 'hl' }, h('span', { class: 'sw', style: `background:${c.col.meta.colors[code]}` }), h('span', { text: c.col.meta.categories[code] })));
+  } else {
+    const v = S.vals[i], name = c.kind === 'gene' ? h('i', { class: 'gene', text: c.name }) : h('span', { text: c.name });
+    kids.push(h('div', { class: 'hl' }, name, h('span', { text: v < -1e29 ? 'no value' : sig(v) })));
+  }
+  const kv = h('div', { class: 'kv' }), sec = S.meta.sections && S.meta.sections.key;
+  const order = [S.meta.default_color, sec, ...S.cats.keys()].filter((k, j, a) => k && S.cats.has(k) && a.indexOf(k) === j && !(c.kind === 'cat' && k === c.name) && S.cats.get(k).meta.categories.length > 1).slice(0, 8);
+  for (const k of order) { const col = S.cats.get(k); kv.append(h('span', { text: k }), h('span', { text: col.meta.categories[col.codes[i]] })); }
+  kids.push(kv);
+  tip.replaceChildren(...kids); tip.hidden = false;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let tx = ev.clientX + 16, ty = ev.clientY + 16;
+  if (tx + tw > innerWidth - 8) tx = ev.clientX - tw - 12;
+  if (ty + th > innerHeight - 8) ty = ev.clientY - th - 12;
+  tip.style.transform = `translate(${Math.max(8, tx)}px, ${Math.max(8, ty)}px)`;
+}
+function hideTip() { $('#tip').hidden = true; }
+
+/* ---------- colouring ---------- */
+function pushVals() { gl.bindBuffer(gl.ARRAY_BUFFER, bufVal); gl.bufferSubData(gl.ARRAY_BUFFER, 0, S.vals); }
+async function setColorObs(name) {
+  const tk = ++S.token; S.hi = -1;
+  if (S.cats.has(name)) {
+    const col = S.cats.get(name);
+    S.vals.set(col.codes); pushVals(); setPalette(col.meta.colors);
+    S.color = { kind: 'cat', name, col };
+  } else {
+    const col = S.nums.get(name), m = col.meta;
+    if (!col.vals) {
+      legendBusy(name);
+      try { col.vals = new Float32Array(await loadBin(m.file, S.n * 4)); } catch (e) { return legendError(e.message); }
+      for (let i = 0; i < S.n; i++) if (!(col.vals[i] === col.vals[i])) col.vals[i] = -1e30;
+    }
+    if (tk !== S.token) return;
+    S.vals.set(col.vals); pushVals();
+    const lo = m.p01 < m.p99 ? m.p01 : m.min, hi = m.max > lo ? m.max : lo + 1;
+    S.color = { kind: 'num', name, lo, hi, vmin: lo, vmax: m.p99 > lo ? m.p99 : hi, zero: false, label: 'Low and high ends are clipped at the 1st and 99th percentile by default.' };
+  }
+  buildLegend(); buildFilters(); requestDraw();
+}
+async function setColorGene(idx) {
+  const tk = ++S.token, g = S.meta.genes, name = g.names[idx]; S.hi = -1;
+  let q = S.genes.get(idx);
+  if (!q) {
+    legendBusy(name, true);
+    try { q = new Uint8Array(await loadBin(`${g.dir}/${idx}.bin`, S.n)); } catch (e) { return legendError(e.message); }
+    S.genes.set(idx, q);
+    if (S.genes.size > GENE_CACHE) S.genes.delete(S.genes.keys().next().value);
+  }
+  if (tk !== S.token) return;
+  const mx = g.max[idx] || 1, s = mx / 255;
+  for (let i = 0; i < S.n; i++) S.vals[i] = q[i] * s;
+  pushVals();
+  S.color = { kind: 'gene', name, idx, lo: 0, hi: mx, vmin: 0, vmax: g.p99[idx] > 0 ? g.p99[idx] : mx, zero: true, label: g.label };
+  buildLegend(); buildFilters(); requestDraw();
+}
+
+/* ---------- filters ---------- */
+function applyFilters() {
+  const f = S.flags; f.fill(1);
+  for (const col of S.cats.values()) {
+    if (!col.nHidden) continue;
+    const c = col.codes, hd = col.hidden;
+    for (let i = 0; i < S.n; i++) if (hd[c[i]]) f[i] = 0;
+  }
+  let k = 0; for (let i = 0; i < S.n; i++) k += f[i];
+  S.nShown = k;
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufFlag); gl.bufferSubData(gl.ARRAY_BUFFER, 0, f);
+  S.hover = -1; hideTip(); updateCount(); updateStat();
+  $('#resetFilters').hidden = ![...S.cats.values()].some((c) => c.nHidden);
+  requestDraw();
+}
+function updateCount() {
+  $('#count').textContent = S.nShown === S.n ? `${nf.format(S.n)} cells` : `${nf.format(S.nShown)} of ${nf.format(S.n)} cells`;
+}
+function setHidden(col, fn) {
+  col.nHidden = 0;
+  for (let i = 0; i < col.hidden.length; i++) { col.hidden[i] = fn(i, col.hidden[i]) ? 1 : 0; col.nHidden += col.hidden[i]; }
+  syncRows(col); applyFilters();
+}
+function syncRows(col) {
+  for (const r of col.rows || []) r.el.setAttribute('aria-pressed', String(!col.hidden[r.i]));
+  if (col.badge) {
+    const n = col.hidden.length, on = col.nHidden > 0;
+    col.badge.textContent = on ? `${n - col.nHidden} of ${n}` : String(n);
+    col.badge.classList.toggle('on', on);
+  }
+}
+function catRows(col, withColor) {
+  col.rows = [];
+  const m = col.meta, box = h('div', { class: 'rows' + (m.categories.length > 16 ? ' scroll' : '') });
+  m.categories.forEach((name, i) => {
+    const el = h('button', { type: 'button', class: 'row', 'aria-pressed': String(!col.hidden[i]), title: 'Click to hide or show. Alt-click to show only this one.',
+      onclick: (ev) => {
+        if (ev.altKey || ev.metaKey) { const only = col.nHidden === col.hidden.length - 1 && !col.hidden[i]; setHidden(col, (j) => (only ? false : j !== i)); }
+        else setHidden(col, (j, v) => (j === i ? !v : v));
+      } },
+      h('span', { class: 'sw', style: withColor ? `--c:${m.colors[i]}` : null }), h('span', { class: 'lab', text: name }), h('span', { class: 'n', text: nf.format(m.counts[i]) }));
+    if (withColor) {
+      el.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse' && !col.hidden[i]) { S.hi = i; requestDraw(); } });
+      el.addEventListener('pointerleave', () => { if (S.hi === i) { S.hi = -1; requestDraw(); } });
+    }
+    col.rows.push({ el, i }); box.append(el);
+  });
+  return box;
+}
+const allNone = (col) => [
+  h('button', { type: 'button', class: 'link', text: 'All', onclick: () => setHidden(col, () => false) }),
+  h('button', { type: 'button', class: 'link', text: 'None', onclick: () => setHidden(col, () => true) }),
+];
+function buildFilters() {
+  const host = $('#filters'), active = S.color && S.color.kind === 'cat' ? S.color.name : null, open = new Set([...host.querySelectorAll('details[open]')].map((d) => d.dataset.name));
+  host.replaceChildren();
+  for (const [name, col] of S.cats) {
+    if (name === active) { col.badge = null; continue; }
+    if (col.meta.categories.length < 2) continue;
+    col.badge = h('span', { class: 'badge' });
+    const d = h('details', { 'data-name': name }, h('summary', null, h('span', { class: 'name', text: name }), col.badge),
+      h('div', { class: 'body' }, h('div', { class: 'lhead' }, h('span', { class: 'name' }), ...allNone(col)), catRows(col, false)));
+    if (open.has(name)) d.open = true;
+    syncRows(col); host.append(d);
+  }
+  if (!host.children.length) host.append(h('p', { class: 'note', text: 'No other categories to filter on.' }));
+}
+
+/* ---------- legend ---------- */
+function legendBusy(name, gene) { $('#legend').replaceChildren(h('p', { class: 'eyebrow', text: 'Legend' }), h('p', { class: 'note' }, 'Loading ', gene ? h('i', { class: 'gene', text: name }) : name)); }
+function legendError(msg) { $('#legend').replaceChildren(h('p', { class: 'eyebrow', text: 'Legend' }), h('p', { class: 'note', text: msg })); }
+function buildLegend() {
+  const c = S.color, host = $('#legend');
+  if (c.kind === 'cat') {
+    host.replaceChildren(h('div', { class: 'lhead' }, h('span', { class: 'name', text: c.name }), ...allNone(c.col)), catRows(c.col, true),
+      h('p', { class: 'note', text: 'Hover a row to spotlight it in every panel. Click to hide it.' }));
+    return;
+  }
+  const lo = h('span'), hi = h('span'), stat = h('p', { class: 'note', id: 'stat' });
+  const setTicks = () => { lo.textContent = sig(c.vmin); hi.textContent = (c.vmax < c.hi ? '≥ ' : '') + sig(c.vmax); };
+  const slider = h('input', { type: 'range', id: 'vmax', min: '2', max: '100', step: '1', value: String(Math.round(100 * (c.vmax - c.lo) / (c.hi - c.lo || 1))),
+    oninput: () => { c.vmax = c.lo + (c.hi - c.lo) * slider.value / 100; setTicks(); requestDraw(); } });
+  setTicks();
+  host.replaceChildren(...[
+    h('div', { class: 'lhead' }, c.kind === 'gene' ? h('i', { class: 'gene name', text: c.name }) : h('span', { class: 'name', text: c.name })),
+    h('div', { class: 'bar' }), h('div', { class: 'ticks' }, lo, hi),
+    c.zero ? h('div', { class: 'zero' }, h('span', { class: 'sw' }), 'Not detected') : null,
+    h('label', { class: 'field' }, 'Color max', slider), stat, h('p', { class: 'note', text: c.label || '' })].filter(Boolean));
+  updateStat();
+}
+function updateStat() {
+  const el = $('#stat'), c = S.color; if (!el || !c || c.kind === 'cat') return;
+  if (c.kind === 'gene') {
+    let k = 0; for (let i = 0; i < S.n; i++) if (S.flags[i] && S.vals[i] > 0) k++;
+    el.textContent = S.nShown ? `Detected in ${(100 * k / S.nShown).toFixed(1)}% of the ${nf.format(S.nShown)} cells shown.` : 'No cells shown.';
+  } else {
+    let s = 0, k = 0; for (let i = 0; i < S.n; i++) if (S.flags[i] && S.vals[i] > -1e29) { s += S.vals[i]; k++; }
+    el.textContent = k ? `Mean ${sig(s / k)} over the ${nf.format(k)} cells shown.` : 'No cells shown.';
+  }
+}
+
+/* ---------- controls ---------- */
+function buildControls() {
+  const sel = $('#colorSelect'), g1 = h('optgroup', { label: 'Categories' }), g2 = h('optgroup', { label: 'Measurements' });
+  for (const k of S.cats.keys()) g1.append(h('option', { value: k, text: k }));
+  for (const k of S.nums.keys()) g2.append(h('option', { value: k, text: k }));
+  if (g1.children.length) sel.append(g1); if (g2.children.length) sel.append(g2);
+  if (S.meta.default_color) sel.value = S.meta.default_color;
+  sel.addEventListener('change', () => setColorObs(sel.value));
+
+  const genes = S.meta.genes || { names: [] }, inp = $('#geneInput'), list = $('#geneList');
+  const lower = genes.names.map((s) => s.toLowerCase());
+  inp.placeholder = `Search ${nf.format(genes.names.length)} genes`;
+  let current = -1;
+  const render = () => {
+    const q = inp.value.trim().toLowerCase(), a = [], b = [];
+    for (let i = 0; i < lower.length && a.length < 60; i++) { const p = lower[i].indexOf(q); if (p === 0) a.push(i); else if (p > 0 && b.length < 60) b.push(i); }
+    const hits = a.concat(b).slice(0, 60);
+    list.replaceChildren(...(hits.length ? hits.map((i) => h('li', null, h('button', { type: 'button', 'aria-selected': String(i === current), onclick: () => choose(i) },
+      h('i', { class: 'gene', text: genes.names[i] }), h('span', { class: 'pct', text: `${genes.pct[i].toFixed(1)}%`, title: 'Share of all cells with a detected transcript' })))) : [h('li', { class: 'empty', text: 'No gene matches.' })]));
+  };
+  const choose = (i) => { current = i; render(); setColorGene(i); };
+  atlasShowGene = (name) => { const i = genes.names.indexOf(name); if (i < 0) return false; inp.value = name; current = i; mode(true); return true; };
+  inp.addEventListener('input', render);
+  inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const b = list.querySelector('button'); if (b) b.click(); } });
+  const mode = (gene) => {
+    $('#modeObs').setAttribute('aria-pressed', String(!gene)); $('#modeGene').setAttribute('aria-pressed', String(gene));
+    sel.hidden = gene; inp.hidden = !gene; list.hidden = !gene;
+    if (gene) { render(); if (current >= 0) setColorGene(current); else legendError('Pick a gene to color cells by its expression.'); }
+    else setColorObs(sel.value);
+  };
+  $('#modeObs').addEventListener('click', () => mode(false));
+  $('#modeGene').addEventListener('click', () => mode(true));
+  if (!genes.names.length) $('#modeGene').disabled = true;
+
+  $('#size').addEventListener('input', (e) => { S.size = +e.target.value; requestDraw(); });
+  $('#alpha').addEventListener('input', (e) => { S.alpha = +e.target.value; requestDraw(); });
+  $('#showDim').addEventListener('change', (e) => { S.showDim = e.target.checked; requestDraw(); });
+  $('#resetFilters').addEventListener('click', () => {
+    for (const col of S.cats.values()) { col.hidden.fill(0); col.nHidden = 0; syncRows(col); }
+    applyFilters();
+  });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
+  new MutationObserver(readTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+}
+
+/* =====================================================================
+   Views, theme, figure export
+   ===================================================================== */
+let atlasShowGene = null;
+const FONT = 'Arial, Helvetica, sans-serif';   // figure font (journals ask for Arial/Helvetica)
+const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function download(blob, name) {
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const slug = (s) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
+function setView(v) {
+  for (const b of document.querySelectorAll('#viewToggle button')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  $('#atlasView').hidden = v !== 'atlas'; $('#deView').hidden = v !== 'de'; $('#dpView').hidden = v !== 'dp';
+  $('#count').hidden = v !== 'atlas'; $('#panelToggle').style.visibility = v === 'atlas' ? '' : 'hidden';
+  hideTip();
+  if (v === 'de') deOpen(); else if (v === 'dp') dpOpen(); else if (S.emb.length) layout();
+  history.replaceState(null, '', v === 'de' ? '#markers' : v === 'dp' ? '#dotplot' : location.pathname + location.search);
+}
+document.querySelectorAll('#viewToggle button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+{
+  const modes = ['auto', 'light', 'dark'], btn = $('#themeBtn');
+  let k = 0;
+  btn.addEventListener('click', () => {
+    k = (k + 1) % 3;
+    if (modes[k] === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = modes[k];
+    btn.textContent = 'Theme: ' + modes[k];
+  });
+  new MutationObserver(() => { if (D.V && !$('#deView').hidden) deDraw(); if (D.data && !$('#dpView').hidden) dpDraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (D.V) deDraw(); if (D.data) dpDraw(); });
+}
+
+/* ---------- atlas figure export: re-render the GPU canvas at 3x and compose legend + scale bar ---------- */
+function exportAtlas() {
+  if (!S.color || !gl) return;
+  const k = 3, c = S.color, src = gl.canvas;
+  const cssW = src.clientWidth, cssH = src.clientHeight;
+  // legend geometry (CSS px)
+  const mctx = document.createElement('canvas').getContext('2d');
+  let items = [], legW = 0, perCol = 0, colW = 0;
+  if (c.kind === 'cat') {
+    const m = c.col.meta;
+    items = m.categories.map((name, i) => ({ name, color: m.colors[i], i })).filter((it) => !c.col.hidden[it.i] && m.counts[it.i] > 0);
+    mctx.font = `12px ${FONT}`;
+    colW = Math.max(...items.map((it) => mctx.measureText(it.name).width), 60) + 30;
+    perCol = Math.max(1, Math.floor((cssH - 56) / 17));
+    legW = 28 + Math.ceil(items.length / perCol) * colW;
+  } else legW = 170;
+  S.exportDpr = k; dirty = false; draw();                  // synchronous re-render at k x
+  const out = document.createElement('canvas');
+  out.width = Math.round((cssW + legW) * k); out.height = Math.round(cssH * k);
+  const g = out.getContext('2d');
+  g.fillStyle = cssv('--plot-bg'); g.fillRect(0, 0, out.width, out.height);
+  g.drawImage(src, 0, 0);
+  S.exportDpr = 0; requestDraw();
+  g.scale(k, k);
+  const fg = cssv('--fg'), fg2 = cssv('--fg2'), line = cssv('--line');
+  for (const E of S.emb) {
+    if (!E.shown || !E.rect) continue;
+    const r = E.rect;
+    if (r.x > 1 || r.y > 1) { g.fillStyle = line; if (r.x > 1) g.fillRect(r.x, r.y, 1, r.h); else g.fillRect(r.x, r.y, r.w, 1); }
+    g.fillStyle = fg2; g.font = `bold 11px ${FONT}`; g.textBaseline = 'top'; g.fillText(E.m.name, r.x + 12, r.y + 12);
+    if (E.m.kind === 'spatial' && E.m.unit) {
+      const raw = 96 / E.view.k, p = Math.pow(10, Math.floor(Math.log10(raw))), len = [5, 2, 1].map((m) => m * p).find((v) => v <= raw) || p;
+      const px = len * E.view.k, x0 = r.x + 16, y0 = r.y + r.h - 18;
+      g.fillStyle = fg; g.fillRect(x0, y0, px, 2);
+      const mm = (E.m.unit === 'µm' || E.m.unit === 'um') && len >= 1000;
+      g.font = `11px ${FONT}`; g.textBaseline = 'bottom'; g.fillText(mm ? `${len / 1000} mm` : `${len} ${E.m.unit}`, x0, y0 - 3);
+    }
+  }
+  // legend
+  const lx = cssW + 18; let ly = 18;
+  g.fillStyle = cssv('--plot-bg'); g.fillRect(cssW, 0, legW, cssH);
+  g.fillStyle = line; g.fillRect(cssW, 0, 1, cssH);
+  g.textBaseline = 'top'; g.fillStyle = fg;
+  g.font = `${c.kind === 'gene' ? 'italic ' : ''}bold 12px ${FONT}`; g.fillText(c.name, lx, ly); ly += 24;
+  if (c.kind === 'cat') {
+    g.font = `12px ${FONT}`; g.textBaseline = 'middle';
+    items.forEach((it, j) => {
+      const x = lx + Math.floor(j / perCol) * colW, y = ly + (j % perCol) * 17 + 6;
+      g.fillStyle = it.color; g.beginPath(); g.arc(x + 5, y, 5, 0, 7); g.fill();
+      g.fillStyle = fg; g.fillText(it.name, x + 16, y);
+    });
+  } else {
+    const bh = Math.min(180, cssH - 120), stops = [0, 1, 2, 3, 4].map((i) => cssv('--r' + i));
+    const grad = g.createLinearGradient(0, ly + bh, 0, ly); stops.forEach((s, i) => grad.addColorStop(i / 4, s));
+    g.fillStyle = grad; g.fillRect(lx, ly, 14, bh);
+    g.fillStyle = fg; g.font = `11px ${FONT}`; g.textBaseline = 'middle';
+    g.fillText((c.vmax < c.hi ? '≥ ' : '') + sig(c.vmax), lx + 20, ly + 5); g.fillText(sig(c.vmin), lx + 20, ly + bh - 5);
+    ly += bh + 18;
+    if (c.zero) { g.fillStyle = cssv('--plot-zero'); g.fillRect(lx, ly - 6, 14, 12); g.fillStyle = fg; g.fillText('Not detected', lx + 20, ly); ly += 20; }
+    if (c.kind === 'gene') { g.fillStyle = fg2; g.font = `10px ${FONT}`; wrap(g, S.meta.genes.label || '', lx, ly + 4, legW - 30, 13); }
+  }
+  const name = `atlas_${slug(c.name)}.png`;
+  out.toBlob((b) => download(b, name), 'image/png');
+}
+function wrap(g, text, x, y, w, lh) {
+  let line = '';
+  for (const word of text.split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (g.measureText(t).width > w && line) { g.fillText(line, x, y); y += lh; line = word; } else line = t;
+  }
+  if (line) g.fillText(line, x, y);
+}
+$('#exportAtlas').addEventListener('click', exportAtlas);
+
+/* =====================================================================
+   Aging DEG volcano from Supplementary Table 4 (data-spatial-viewer/age_de.json, built by build_age_de.py)
+   ===================================================================== */
+const D = { data: null, V: null, loading: null, mloading: null, gi: 0, ct: null, con: '24 vs 6 mo', lfc: 1, q: 1.30103, ylog: false, nlab: 10, dir: 'up', pins: new Map(), hover: -1, P: null };
+const SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, ...kids) {
+  const e = document.createElementNS(SVGNS, tag);
+  if (attrs) for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+}
+let mctx = null;
+function textW(t, px, it) { mctx = mctx || document.createElement('canvas').getContext('2d'); mctx.font = `${it ? 'italic ' : ''}${px}px ${FONT}`; return mctx.measureText(t).width; }
+const fmtP = (m) => {                 // m = -log10 P  ->  readable P
+  if (m <= 0) return '1';
+  if (m < 3) return (10 ** -m).toPrecision(2);
+  const e = Math.ceil(m), man = 10 ** (e - m);
+  return `${man.toFixed(1)} × 10⁻${String(e).replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d])}`;
+};
+const fmtN = (v, d) => (v >= 0 ? '' : '−') + Math.abs(v).toFixed(d);
+
+async function markersLoad() {      // Table 3 marker statistics, used by the dot plot
+  if (D.data) return;
+  if (!D.mloading) D.mloading = (async () => {
+    try { D.data = JSON.parse(new TextDecoder().decode(await readData('de.json'))); } catch (e) { D.mloading = null; }
+  })();
+  return D.mloading;
+}
+async function deOpen() {
+  if (D.V) return deDraw();
+  if (!D.loading) D.loading = (async () => {
+    try {
+      D.V = JSON.parse(new TextDecoder().decode(await readData('age_de.json')));
+    } catch (e) {
+      $('#deStatus').replaceChildren(h('b', { text: 'Aging DEG table not found' }),
+        h('p', { text: 'This view reads data-spatial-viewer/age_de.json, written by build_age_de.py from Supplementary_Table_4.xlsx. ' + e.message }));
+      D.loading = null; return;
+    }
+    deInit(); $('#deStatus').hidden = true;
+    new ResizeObserver(() => { if (!$('#deView').hidden) deDraw(); }).observe($('#dePlot'));
+    deDraw();
+  })();
+  return D.loading;
+}
+
+function deInit() {
+  const sel = $('#deGroup'), cts = [...new Set(D.V.groups.map((g) => g.name))];
+  sel.append(...cts.map((c) => h('option', { value: c, text: c })));
+  const pick = () => { const i = D.V.groups.findIndex((g) => g.name === D.ct && g.contrast === D.con); D.gi = i >= 0 ? i : 0; };
+  D.ct = cts[0]; sel.value = D.ct; pick();
+  sel.addEventListener('change', () => { D.ct = sel.value; pick(); D.pins.clear(); deDraw(); });
+  // same cell type, other contrast: same genes in the same rows, so labels the user added are kept
+  document.querySelectorAll('#deCon button').forEach((b) => b.addEventListener('click', () => {
+    D.con = b.dataset.con; document.querySelectorAll('#deCon button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); pick(); deDraw();
+  }));
+  $('#deLfc').addEventListener('input', (e) => { D.lfc = +e.target.value; $('#deLfcVal').textContent = D.lfc; deDraw(); });
+  $('#deQ').addEventListener('change', (e) => { D.q = +e.target.value; deDraw(); });
+  $('#deY').addEventListener('change', (e) => { D.ylog = e.target.value === 'log'; deDraw(); });
+  $('#deN').addEventListener('input', (e) => { D.nlab = +e.target.value; deDraw(); });
+  document.querySelectorAll('.detable .seg button').forEach((b) => b.addEventListener('click', () => {
+    D.dir = b.dataset.dir; document.querySelectorAll('.detable .seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); deTable();
+  }));
+  const names = D.V.genes, lower = new Map(names.map((n, i) => [n.toLowerCase(), i]));
+  $('#deGeneList').append(...names.slice().sort().map((n) => h('option', { value: n })));
+  $('#deSearch').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    const gi = lower.get(ev.target.value.trim().toLowerCase());
+    if (gi === undefined) { ev.target.setCustomValidity('Not in the panel'); ev.target.reportValidity(); return; }
+    ev.target.setCustomValidity(''); ev.target.value = '';
+    const row = D.V.groups[D.gi].gene.indexOf(gi);
+    if (row >= 0) { D.pins.set(row, true); deDraw(); }
+  });
+  $('#deSearch').addEventListener('input', (e) => e.target.setCustomValidity(''));
+  $('#deMethod').textContent = 'Pseudobulk differential expression (pydeseq2) on per-animal summed counts, design ~ Age + Sex, 6 months as reference; n = 4 mice per age (2 male, 2 female). ' +
+    'Wald test; P adjusted by Benjamini–Hochberg over the genes tested in each cell type. log₂FC without shrinkage. ' +
+    'Genes tested: ≥ 100 total counts over the 12 samples and nonzero in ≥ 6 of 12; Xist excluded. Values from Supplementary Table 4.';
+  $('#deSvg').addEventListener('click', () => deExport('svg'));
+  $('#dePng').addEventListener('click', () => deExport('png'));
+  $('#deCsv').addEventListener('click', deCsv);
+  wireVolcano();
+}
+
+function deClass(G, j) {
+  if (G.mlq[j] < D.q) return 0;
+  return G.lfc[j] >= D.lfc ? 1 : G.lfc[j] <= -D.lfc ? -1 : 0;
+}
+
+function deDraw() {
+  const G = D.V && D.V.groups[D.gi]; if (!G) return;
+  const svg = $('#volcano'), box = $('#dePlot').getBoundingClientRect();
+  if (box.width < 50 || box.height < 50) return;
+  const W = Math.round(box.width), H = Math.round(box.height), n = G.gene.length, names = D.V.genes;
+  const col = { up: cssv('--up'), down: cssv('--down'), ns: cssv('--ns'), fg: cssv('--fg'), fg2: cssv('--fg2'), fg3: cssv('--fg3'), grid: cssv('--line'), bg: cssv('--plot-bg') };
+  const M = { l: 64, r: 22, t: 70, b: 54 };
+  let amax = 0; for (const v of G.lfc) amax = Math.max(amax, Math.abs(v));
+  const xr = clamp(Math.ceil(amax + 0.2), 2, 10);       // full range (DESeq2 log2FC are bounded); clip only beyond ±10
+  const ty = D.ylog ? (v) => Math.log10(1 + v) : (v) => v;
+  let ymax = 0; for (const v of G.mlq) if (v > ymax) ymax = v;
+  const tmax = (ty(ymax) || 1) * 1.05;
+  const pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const X = (v) => M.l + (clamp(v, -xr, xr) + xr) / (2 * xr) * pw;
+  const Y = (v) => M.t + ph - ty(v) / tmax * ph;
+
+  // counts
+  let nu = 0, nd = 0; const cls = new Int8Array(n);
+  for (let j = 0; j < n; j++) { cls[j] = deClass(G, j); if (cls[j] > 0) nu++; else if (cls[j] < 0) nd++; }
+  const conTxt = `${G.older} vs 6 months`;
+  $('#deCompare').textContent = `${G.name}, ${conTxt}. Pseudobulk DESeq2, n = 4 mice per age. ${nf.format(n)} genes tested.`;
+  $('#deCounts').innerHTML = '';
+  $('#deCounts').append(`${nf.format(nu)} up and ${nf.format(nd)} down at ${G.older} months at these thresholds.`);
+
+  const root = sv('g', { 'font-family': FONT });
+  svg.replaceChildren(sv('rect', { width: W, height: H, fill: col.bg }), root);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
+
+  // grid + axes
+  const grid = sv('g', { stroke: col.grid, 'stroke-width': 1, 'shape-rendering': 'crispEdges' }), axes = sv('g', { fill: col.fg2, 'font-size': 11 });
+  const xstep = xr <= 4 ? 1 : 2;
+  for (let v = -Math.floor(xr / xstep) * xstep; v <= xr + 1e-9; v += xstep) {
+    const x = X(v);
+    grid.append(sv('line', { x1: x, x2: x, y1: M.t, y2: M.t + ph }));
+    axes.append(sv('text', { x, y: M.t + ph + 16, 'text-anchor': 'middle' }, fmtN(v, 0).replace('−0', '0')));
+  }
+  let yt;
+  if (D.ylog) { yt = [0]; for (let p = 1; p <= ymax * 1.05; p *= 10) yt.push(p); if (yt.length < 4) yt.push(...[3, 30, 300].filter((v) => v <= ymax)); yt.sort((a, b) => a - b); }
+  else { const raw = ymax / 5, p = 10 ** Math.floor(Math.log10(raw || 1)), st = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw); yt = []; for (let v = 0; v <= ymax * 1.05; v += st) yt.push(v); }
+  for (const v of yt) {
+    const y = Y(v);
+    grid.append(sv('line', { x1: M.l, x2: M.l + pw, y1: y, y2: y }));
+    axes.append(sv('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end' }, nf.format(v)));
+  }
+  const axisL = sv('g', { stroke: col.fg3, 'stroke-width': 1, 'shape-rendering': 'crispEdges' },
+    sv('line', { x1: M.l, x2: M.l + pw, y1: M.t + ph, y2: M.t + ph }), sv('line', { x1: M.l, x2: M.l, y1: M.t, y2: M.t + ph }));
+  const xlab = sv('text', { x: M.l + pw / 2, y: H - 12, 'text-anchor': 'middle', fill: col.fg, 'font-size': 12.5 },
+    'log', sv('tspan', { dy: 4, 'font-size': 9.5 }, '2'), sv('tspan', { dy: -4 }, ` fold change (${G.older} / 6 months)`));
+  const ylab = sv('text', { transform: `translate(16 ${M.t + ph / 2}) rotate(-90)`, 'text-anchor': 'middle', fill: col.fg, 'font-size': 12.5 },
+    '−log', sv('tspan', { dy: 4, 'font-size': 9.5 }, '10'), sv('tspan', { dy: -4 }, ' adjusted P' + (D.ylog ? ' (log scale)' : '')));
+  // thresholds
+  const th = sv('g', { stroke: col.fg3, 'stroke-width': 1, 'stroke-dasharray': '4 3' });
+  if (D.q > 0) th.append(sv('line', { x1: M.l, x2: M.l + pw, y1: Y(D.q), y2: Y(D.q) }));
+  if (D.lfc > 0) for (const s of [-1, 1]) th.append(sv('line', { x1: X(s * D.lfc), x2: X(s * D.lfc), y1: M.t, y2: M.t + ph }));
+  root.append(grid, th, axisL, axes, xlab, ylab);
+
+  // points: ns first, significant on top; triangles for clipped x
+  const P = new Float32Array(n * 2); D.P = P; D.cls = cls;
+  const layers = { 0: sv('g', { fill: col.ns }), '-1': sv('g', { fill: col.down }), 1: sv('g', { fill: col.up }) };
+  for (const L of Object.values(layers)) { L.setAttribute('stroke', col.bg); L.setAttribute('stroke-width', 0.6); L.setAttribute('fill-opacity', 0.85); }
+  layers[0].setAttribute('fill-opacity', 0.7);
+  for (let j = 0; j < n; j++) {
+    const x = X(G.lfc[j]), y = Y(G.mlq[j]); P[2 * j] = x; P[2 * j + 1] = y;
+    const clip = Math.abs(G.lfc[j]) > xr, r = cls[j] ? 2.6 : 2.1;
+    if (clip) { const s = G.lfc[j] > 0 ? 1 : -1, a = 3.6; layers[cls[j]].append(sv('path', { d: `M${x + s * a},${y}L${x - s * a * 0.6},${y - a}L${x - s * a * 0.6},${y + a}Z` })); }
+    else layers[cls[j]].append(sv('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r }));
+  }
+  root.append(layers[0], layers[-1], layers[1]);
+
+  // labels: top N per side by Wilcoxon z, plus user-pinned genes; greedy placement with leaders
+  const order = [...Array(n).keys()];
+  const up = order.filter((j) => cls[j] > 0).sort((a, b) => G.z[b] - G.z[a]).slice(0, D.nlab);
+  const dn = order.filter((j) => cls[j] < 0).sort((a, b) => G.z[a] - G.z[b]).slice(0, D.nlab);
+  const want = [...[...D.pins.keys()].map((j) => [j, true]), ...up.map((j) => [j, false]), ...dn.map((j) => [j, false])];
+  const seen = new Set(), done = [], boxes = [], lab = sv('g', { 'font-size': 11, 'font-style': 'italic', fill: col.fg });
+  const lead = sv('g', { stroke: col.fg2, 'stroke-width': 0.75, fill: 'none' });
+  const hit = (b) => b.x < M.l + 2 || b.x + b.w > M.l + pw - 2 || b.y < M.t + 2 || b.y + b.h > M.t + ph - 2 || boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+  // keep labels off dense point clouds near the axis origin by treating each labelled point as an obstacle too
+  for (const [j] of want) boxes.push({ x: P[2 * j] - 3, y: P[2 * j + 1] - 3, w: 6, h: 6 });
+  for (const [j, pinned] of want) {
+    if (seen.has(j)) continue; seen.add(j);
+    const t = names[G.gene[j]], w = textW(t, 11, true) + 2, hh = 12, px = P[2 * j], py = P[2 * j + 1];
+    const side = G.lfc[j] >= 0 ? 1 : -1;
+    let placed = null;
+    for (const rad of [6, 16, 28, 42, 58, 76]) {
+      for (const ang of [-30, 30, -60, 60, 0, -90, 90, -120, 120, 180]) {
+        const a = ang * Math.PI / 180, dx = side * Math.cos(a) * rad, dy = Math.sin(a) * rad;
+        const ax = px + dx, ay = py + dy, b = { x: dx * side >= 0 ? (side > 0 ? ax : ax - w) : (side > 0 ? ax - w : ax), y: ay - hh / 2, w, h: hh };
+        if (!hit(b)) { placed = { b, ax, ay, rad }; break; }
+      }
+      if (placed) break;
+    }
+    if (!placed) continue;
+    boxes.push(placed.b); done.push(j);
+    if (placed.rad > 8) {
+      const ex = clamp(px, placed.b.x, placed.b.x + placed.b.w), ey = clamp(py, placed.b.y, placed.b.y + placed.b.h);
+      lead.append(sv('line', { x1: px, y1: py, x2: ex, y2: ey }));
+    }
+    lab.append(sv('text', { x: placed.b.x + 1, y: placed.b.y + hh - 2.5, 'font-weight': pinned ? 'bold' : null, stroke: col.bg, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, t));
+  }
+  // ring the labelled points so they read against the cloud
+  const rings = sv('g', { fill: 'none', stroke: col.fg, 'stroke-width': 1 });
+  for (const j of done) rings.append(sv('circle', { cx: P[2 * j], cy: P[2 * j + 1], r: 3.6 }));
+  root.append(lead, rings, lab);
+
+  // header: title, comparison, legend
+  const head = sv('g');
+  head.append(sv('text', { x: M.l, y: 22, 'font-size': 15, 'font-weight': 'bold', fill: col.fg }, G.name));
+  head.append(sv('text', { x: M.l, y: 40, 'font-size': 11.5, fill: col.fg2 }, `${conTxt} · pseudobulk DESeq2 (~ Age + Sex) · n = 4 mice per age · ${nf.format(n)} genes`));
+  const qtxt = $('#deQ').selectedOptions[0].textContent;
+  const leg = [[col.up, `Up (${nf.format(nu)})`], [col.down, `Down (${nf.format(nd)})`], [col.ns, 'n.s.']];
+  let lx = M.l; const ly = 58;
+  for (const [c, t] of leg) {
+    head.append(sv('circle', { cx: lx + 4, cy: ly - 4, r: 4, fill: c }));
+    head.append(sv('text', { x: lx + 12, y: ly, 'font-size': 11, fill: col.fg2 }, t));
+    lx += 22 + textW(t, 11);
+  }
+  head.append(sv('text', { x: lx + 6, y: ly, 'font-size': 11, fill: col.fg3 }, `adj. P < ${qtxt}, |log₂FC| ≥ ${D.lfc}`));
+  root.append(head);
+
+  // hover overlay (not exported)
+  D.hoverG = sv('g', { class: 'hover', 'pointer-events': 'none' }); svg.append(D.hoverG);
+  D.view = { M, pw, ph };
+  dePins(); deTable();
+}
+
+function wireVolcano() {
+  const svg = $('#volcano');
+  const nearest = (ev) => {
+    if (!D.P) return -1;
+    const r = svg.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let best = -1, bd = 64;
+    for (let j = 0, n = D.P.length / 2; j < n; j++) { const dx = D.P[2 * j] - x, dy = D.P[2 * j + 1] - y, d = dx * dx + dy * dy; if (d < bd || (d === bd && D.cls[j])) { bd = d; best = j; } }
+    return best;
+  };
+  svg.addEventListener('pointermove', (ev) => {
+    const j = nearest(ev); if (j === D.hover) return; D.hover = j;
+    D.hoverG.replaceChildren();
+    if (j < 0) return hideTip();
+    const G = D.V.groups[D.gi];
+    D.hoverG.append(sv('circle', { cx: D.P[2 * j], cy: D.P[2 * j + 1], r: 6, fill: 'none', stroke: cssv('--fg'), 'stroke-width': 2 }));
+    const cl = D.cls[j], kv = h('div', { class: 'kv' });
+    for (const [k, v] of [['log₂FC', `${fmtN(G.lfc[j], 2)} ± ${G.se[j].toFixed(2)}`], ['adj. P', fmtP(G.mlq[j])], ['P', fmtP(G.mlp[j])], ['Wald statistic', fmtN(G.z[j], 2)],
+      ['mean norm. count', nf.format(Math.round(G.base[j]))]]) kv.append(h('span', { text: k }), h('span', { text: v }));
+    const tip = $('#tip');
+    tip.replaceChildren(h('div', { class: 'hl' }, h('span', { class: 'sw', style: `background:${cssv(cl > 0 ? '--up' : cl < 0 ? '--down' : '--ns')}` }),
+      h('i', { class: 'gene', text: D.V.genes[G.gene[j]] }), h('span', { style: 'color:var(--fg3);font-weight:400', text: cl > 0 ? `up at ${G.older} mo` : cl < 0 ? `down at ${G.older} mo` : 'n.s.' })), kv);
+    tip.hidden = false;
+    const tw = tip.offsetWidth, thh = tip.offsetHeight;
+    let tx = ev.clientX + 16, tyy = ev.clientY + 16;
+    if (tx + tw > innerWidth - 8) tx = ev.clientX - tw - 12;
+    if (tyy + thh > innerHeight - 8) tyy = ev.clientY - thh - 12;
+    tip.style.transform = `translate(${Math.max(8, tx)}px, ${Math.max(8, tyy)}px)`;
+  });
+  svg.addEventListener('pointerleave', () => { D.hover = -1; if (D.hoverG) D.hoverG.replaceChildren(); hideTip(); });
+  svg.addEventListener('click', (ev) => { const j = nearest(ev); if (j < 0) return; if (D.pins.has(j)) D.pins.delete(j); else D.pins.set(j, true); D.hover = -2; deDraw(); });
+  svg.addEventListener('dblclick', (ev) => { const j = nearest(ev); if (j >= 0) openInAtlas(D.V.genes[D.V.groups[D.gi].gene[j]]); });
+}
+
+function openInAtlas(name) {
+  setView('atlas');
+  if (!atlasShowGene || !atlasShowGene(name)) legendError(`${name} is not in the atlas gene list.`);
+}
+
+function dePins() {
+  const G = D.V.groups[D.gi], host = $('#dePins');
+  host.replaceChildren(...[...D.pins.keys()].map((j) => h('button', { type: 'button', class: 'chip', title: 'Remove label', onclick: () => { D.pins.delete(j); deDraw(); } },
+    D.V.genes[G.gene[j]], h('b', { text: '×' }))));
+}
+
+function deTable() {
+  const G = D.V.groups[D.gi], want = D.dir === 'up' ? 1 : -1, n = G.gene.length;
+  const rows = [...Array(n).keys()].filter((j) => D.cls[j] === want).sort((a, b) => want * (G.z[b] - G.z[a]));
+  const show = rows.slice(0, 300);
+  $('#deRows').replaceChildren(...show.map((j) => {
+    const name = D.V.genes[G.gene[j]];
+    return h('tr', { class: D.pins.has(j) ? 'pin' : null, title: 'Click to label in the plot', onclick: () => { if (D.pins.has(j)) D.pins.delete(j); else D.pins.set(j, true); deDraw(); } },
+      h('td', { text: name }), h('td', { text: fmtN(G.lfc[j], 2) }), h('td', { text: G.mlq[j] >= 1000 ? nf.format(Math.round(G.mlq[j])) : G.mlq[j].toFixed(1) }),
+      h('td', { text: nf.format(Math.round(G.base[j])) }), h('td', { text: fmtN(G.z[j], 1) }),
+      h('td', { class: 'go' }, h('button', { type: 'button', title: `Show ${name} in the atlas`, 'aria-label': `Show ${name} in the atlas`, text: '↗', onclick: (ev) => { ev.stopPropagation(); openInAtlas(name); } })));
+  }));
+  if (!show.length) $('#deRows').append(h('tr', null, h('td', { colspan: 6, text: 'No genes pass these thresholds.' })));
+  $('#deFoot').textContent = rows.length > show.length ? `Top ${show.length} of ${nf.format(rows.length)} by Wald statistic. Download the CSV for all.` : `${nf.format(rows.length)} genes, ordered by Wald statistic.`;
+}
+
+function deSvgText() {
+  const svg = $('#volcano').cloneNode(true);
+  svg.querySelectorAll('.hover').forEach((e) => e.remove());
+  svg.setAttribute('xmlns', SVGNS);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+}
+function deExport(kind) {
+  const G = D.V && D.V.groups[D.gi]; if (!G) return;
+  const base = `volcano_${slug(G.name)}_${slug(G.contrast)}`, text = deSvgText();
+  if (kind === 'svg') return download(new Blob([text], { type: 'image/svg+xml' }), base + '.svg');
+  // PNG at 300 dpi assuming the plot is printed at its on-screen size in points (1 CSS px = 1/96 in)
+  const k = 300 / 96, svg = $('#volcano'), W = +svg.getAttribute('width'), H = +svg.getAttribute('height');
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const g = c.getContext('2d'); g.scale(k, k); g.drawImage(img, 0, 0, W, H);
+    c.toBlob((b) => download(b, base + '.png'), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+}
+function deCsv() {
+  const G = D.V.groups[D.gi], q = (s) => /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const lines = ['cell_type,contrast,gene,mean_normalised_count,log2FC,log2FC_SE,wald_stat,neg_log10_P,neg_log10_adjP,call'];
+  for (let j = 0; j < G.gene.length; j++) lines.push([q(G.name), q(G.contrast), q(D.V.genes[G.gene[j]]), G.base[j], G.lfc[j], G.se[j], G.z[j], G.mlp[j], G.mlq[j], D.cls[j] > 0 ? 'up' : D.cls[j] < 0 ? 'down' : 'ns'].join(','));
+  download(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), `aging_DEG_${slug(G.name)}_${slug(G.contrast)}.csv`);
+}
+
+/* =====================================================================
+   Marker dot plot: top markers per group by pct / pct ratio, bubble = % expressing, color = mean expression
+   (layout after the Tau atlas bubble matrix: banded rows, group-tinted marker columns, optional % in dots)
+   ===================================================================== */
+const DP = { level: 'Major cell type', n: 5, min: 30, rank: 'ratio', scale: 'gene', cmap: 'blues', T: false, lab: false, custom: [], wired: false, cells: null };
+const SEQ = {   // one-hue sequential ramp (blue), low end recedes toward the surface in each theme
+  light: ['#e3effd', '#b6d5f8', '#84b9f3', '#519ced', '#257de0', '#1b64be', '#0f4a96', '#0e3d7e'],
+  dark: ['#152235', '#0f3463', '#1757ac', '#2370cd', '#338ced', '#6aabf1', '#9dc8f7', '#cce3fd'],
+};
+const isDark = () => (document.documentElement.dataset.theme === 'dark') || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+const CMAPS = {   // matplotlib colormaps, sampled at even steps
+  viridis: ['#440154', '#472d7b', '#3b528b', '#2c728e', '#21918c', '#28ae80', '#5ec962', '#addc30', '#fde725'],
+  magma: ['#000004', '#1c1044', '#4f127b', '#812581', '#b5367a', '#e55964', '#fb8761', '#fec287', '#fcfdbf'],
+  reds: ['#fff5f0', '#fee0d2', '#fcbba1', '#fc9272', '#fb6a4a', '#ef3b2c', '#cb181d', '#a50f15', '#67000d'],
+  bwr: ['#0000ff', '#ffffff', '#ff0000'],
+  rdbu: ['#053061', '#2166ac', '#4393c3', '#92c5de', '#f7f7f7', '#fddbc7', '#f4a582', '#d6604d', '#b2182b', '#67001f'],
+};
+const DIVERGING = new Set(['bwr', 'rdbu']), ZCLIP = 2;
+function rampAt(t) {
+  const R = CMAPS[DP.cmap] || (isDark() ? SEQ.dark : SEQ.light), x = clamp(t, 0, 1) * (R.length - 1), i = Math.min(R.length - 2, Math.floor(x)), f = x - i;
+  const a = hex(R[i]), b = hex(R[i + 1]);
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`;
+}
+const lum = (c) => { const m = c.match(/\d+/g); const [r, g, b] = m ? m.map(Number) : hex(c); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; };
+
+async function dpOpen() {
+  await markersLoad();
+  if (!D.data) { $('#dpStatus').replaceChildren(h('b', { text: 'Marker gene table not found' }), h('p', { text: 'This view reads data-spatial-viewer/de.json, written by build_de.py.' })); return; }
+  $('#dpStatus').hidden = true;
+  if (!DP.wired) dpWire();
+  dpDraw();
+}
+
+function dpWire() {
+  DP.wired = true;
+  for (const G of D.data.groups) { G.rowOf = new Int32Array(D.data.genes.length).fill(-1); G.gene.forEach((g, j) => { G.rowOf[g] = j; }); }
+  document.querySelectorAll('#dpLevel button').forEach((b) => b.addEventListener('click', () => {
+    DP.level = b.dataset.level; document.querySelectorAll('#dpLevel button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); dpDraw();
+  }));
+  $('#dpN').addEventListener('input', (e) => { DP.n = +e.target.value; $('#dpNVal').textContent = DP.n; dpDraw(); });
+  $('#dpMin').addEventListener('input', (e) => { DP.min = +e.target.value; $('#dpMinVal').textContent = DP.min + '%'; dpDraw(); });
+  $('#dpRank').addEventListener('change', (e) => { DP.rank = e.target.value; dpDraw(); });
+  $('#dpScale').addEventListener('change', (e) => { DP.scale = e.target.value; dpDraw(); });
+  $('#dpCmap').addEventListener('change', (e) => { DP.cmap = e.target.value; $('#dpScale').disabled = DIVERGING.has(DP.cmap); dpDraw(); });
+  $('#dpT').addEventListener('change', (e) => { DP.T = e.target.checked; dpDraw(); });
+  $('#dpLab').addEventListener('change', (e) => { DP.lab = e.target.checked; dpDraw(); });
+  const lower = new Map(D.data.genes.map((n, i) => [n.toLowerCase(), i]));
+  let t = 0;
+  $('#dpCustom').addEventListener('input', (e) => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const words = e.target.value.split(/[\s,;]+/).filter(Boolean), miss = [];
+      DP.custom = [];
+      for (const w of words) { const i = lower.get(w.toLowerCase()); if (i === undefined) miss.push(w); else if (!DP.custom.includes(i)) DP.custom.push(i); }
+      e.target.setCustomValidity(miss.length ? `Not in the panel: ${miss.join(', ')}` : ''); if (miss.length) e.target.reportValidity();
+      dpDraw();
+    }, 350);
+  });
+  $('#dpSvg').addEventListener('click', () => svgExport($('#dotplot'), dpName(), 'svg'));
+  $('#dpPng').addEventListener('click', () => svgExport($('#dotplot'), dpName(), 'png'));
+  $('#dpCsv').addEventListener('click', dpCsv);
+  const svg = $('#dotplot');
+  svg.addEventListener('pointermove', dpHover);
+  svg.addEventListener('pointerleave', hideTip);
+  svg.addEventListener('dblclick', (ev) => { const c = dpCellAt(ev); if (c) openInAtlas(D.data.genes[c.g]); });
+  svg.addEventListener('click', (ev) => { const t = ev.target.closest('.gl'); if (t) openInAtlas(t.textContent); });
+}
+const dpName = () => `dotplot_${slug(DP.level)}_${DP.custom.length ? 'custom' : `top${DP.n}_${DP.rank}`}`;
+
+function dpSelect(groups) {
+  if (DP.custom.length) return [{ G: null, genes: DP.custom.slice() }];
+  const used = new Set();
+  return groups.map((G) => {
+    const cand = [];
+    for (let j = 0; j < G.gene.length; j++) {
+      if (G.mlq[j] < 2 || G.lfc[j] < 1 || G.pin[j] < DP.min) continue;
+      const s = DP.rank === 'ratio' ? G.pin[j] / Math.max(G.pout[j], 1) : DP.rank === 'pin' ? G.pin[j] : DP.rank === 'z' ? G.z[j] : G.lfc[j];
+      cand.push([s, j]);
+    }
+    cand.sort((a, b) => b[0] - a[0]);
+    const genes = [];
+    for (const [, j] of cand) { const g = G.gene[j]; if (used.has(g)) continue; used.add(g); genes.push(g); if (genes.length >= DP.n) break; }
+    return { G, genes };
+  });
+}
+
+function dpDraw() {
+  if (!D.data || $('#dpView').hidden) return;
+  const groups = D.data.groups.filter((G) => G.level === DP.level), names = D.data.genes;
+  const blocks = dpSelect(groups), genes = blocks.flatMap((b) => b.genes.map((g) => ({ g, G: b.G })));
+  const col = { fg: cssv('--fg'), fg2: cssv('--fg2'), fg3: cssv('--fg3'), grid: cssv('--line'), bg: cssv('--plot-bg') };
+  const svg = $('#dotplot');
+  if (!genes.length) {
+    svg.setAttribute('width', 520); svg.setAttribute('height', 80); svg.setAttribute('viewBox', '0 0 520 80');
+    svg.replaceChildren(sv('text', { x: 24, y: 44, fill: col.fg2, 'font-family': FONT, 'font-size': 13 }, 'No genes pass the selection. Lower the minimum % or add custom genes.'));
+    return;
+  }
+  // values
+  const nG = groups.length, nK = genes.length;
+  const pct = genes.map(({ g }) => groups.map((G) => G.pct_all[g]));
+  const mean = genes.map(({ g }) => groups.map((G) => G.mean_all[g]));
+  let gmax = 0; for (const r of mean) for (const v of r) gmax = Math.max(gmax, v);
+  const div = DIVERGING.has(DP.cmap);
+  const colorT = mean.map((r) => {
+    if (div) {   // z-score of the gene across the plotted groups, clipped at ±ZCLIP, 0 -> centre (white)
+      const mu = r.reduce((a, b) => a + b, 0) / r.length, sd = Math.sqrt(r.reduce((a, b) => a + (b - mu) ** 2, 0) / r.length) || 1;
+      return r.map((v) => (clamp((v - mu) / sd, -ZCLIP, ZCLIP) + ZCLIP) / (2 * ZCLIP));
+    }
+    if (DP.scale === 'raw') return r.map((v) => v / (gmax || 1));
+    const lo = Math.min(...r), hi = Math.max(...r); return r.map((v) => (hi > lo ? (v - lo) / (hi - lo) : 0));
+  });
+
+  // geometry
+  const CELL = DP.lab ? 34 : 22, RMAX = CELL * 0.46, GAP = DP.custom.length ? 0 : 6, FS = 11.5;
+  const gW = Math.max(...genes.map(({ g }) => textW(names[g], FS, true))) + 6;
+  const cW = Math.max(...groups.map((G) => textW(`${G.name}`, 12))) + 20;
+  const kPos = []; { let p = 0, last = undefined; genes.forEach((k, i) => { if (i && k.G !== last) p += GAP; kPos.push(p); p += CELL; last = k.G; }); }
+  const kLen = kPos[nK - 1] + CELL, gLen = nG * CELL;
+  const SIN = Math.sin(55 * Math.PI / 180), COS = Math.cos(55 * Math.PI / 180);
+  const title = 26;
+  let L, T, PW, PH;
+  if (!DP.T) { L = cW + 10; T = title + gW * SIN + 22; PW = kLen; PH = gLen; } else { L = gW + 22; T = title + cW * SIN + 18; PW = gLen; PH = kLen; }
+  const LEG = Math.max(170, 5 * (2 * RMAX + 6) + 10), W = Math.ceil(L + PW + 28 + LEG), H = Math.ceil(Math.max(T + PH + 26, T + 210));
+  const root = sv('g', { 'font-family': FONT });
+  svg.replaceChildren(sv('rect', { width: W, height: H, fill: col.bg }), root);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
+  // position helpers: (gene index k, group index c) -> center
+  const at = (k, c) => (!DP.T ? [L + kPos[k] + CELL / 2, T + c * CELL + CELL / 2] : [L + c * CELL + CELL / 2, T + kPos[k] + CELL / 2]);
+
+  // title
+  const ttl = DP.custom.length ? `Selected genes across ${DP.level === 'Major cell type' ? 'major cell types' : 'astrocyte subtypes'}`
+    : `Top ${DP.n} markers per ${DP.level === 'Major cell type' ? 'major cell type' : 'astrocyte subtype'}`;
+  root.append(sv('text', { x: 12, y: 18, 'font-size': 14, 'font-weight': 'bold', fill: col.fg }, ttl));
+
+  // bands: alternate group stripes; group-tinted gene blocks (the Tau atlas column tint)
+  const band = sv('g');
+  groups.forEach((G, c) => {
+    if (c % 2) return;
+    band.append(!DP.T ? sv('rect', { x: L, y: T + c * CELL, width: PW, height: CELL, fill: col.fg, 'fill-opacity': 0.035 })
+      : sv('rect', { x: L + c * CELL, y: T, width: CELL, height: PH, fill: col.fg, 'fill-opacity': 0.035 }));
+  });
+  blocks.forEach((b) => {
+    if (!b.G || !b.genes.length) return;
+    const k0 = genes.findIndex((k) => k.G === b.G), k1 = k0 + b.genes.length - 1, a = kPos[k0], z = kPos[k1] + CELL;
+    band.append(!DP.T ? sv('rect', { x: L + a, y: T, width: z - a, height: PH, fill: b.G.color, 'fill-opacity': 0.06 })
+      : sv('rect', { x: L, y: T + a, width: PW, height: z - a, fill: b.G.color, 'fill-opacity': 0.06 }));
+    band.append(!DP.T ? sv('rect', { x: L + a, y: T - 6, width: z - a, height: 4, rx: 1, fill: b.G.color })
+      : sv('rect', { x: L - 6, y: T + a, width: 4, height: z - a, rx: 1, fill: b.G.color }));
+  });
+  root.append(band);
+
+  // group labels with swatch, gene labels (italic, clickable)
+  const labs = sv('g', { 'font-size': 12, fill: col.fg });
+  groups.forEach((G, c) => {
+    if (!DP.T) {
+      const y = T + c * CELL + CELL / 2;
+      labs.append(sv('circle', { cx: L - 16, cy: y, r: 4.5, fill: G.color }), sv('text', { x: L - 26, y: y + 4, 'text-anchor': 'end' }, G.name));
+    } else {
+      const x = L + c * CELL + CELL / 2;
+      labs.append(sv('circle', { cx: x, cy: T - 12, r: 4.5, fill: G.color }), sv('text', { transform: `translate(${x + 3} ${T - 22}) rotate(-55)` }, G.name));
+    }
+  });
+  genes.forEach(({ g }, k) => {
+    const t = names[g];
+    if (!DP.T) { const x = L + kPos[k] + CELL / 2 + 3; labs.append(sv('text', { class: 'gl', transform: `translate(${x} ${T - 12}) rotate(-55)`, 'font-style': 'italic', 'font-size': FS }, t)); }
+    else { const y = T + kPos[k] + CELL / 2 + 4; labs.append(sv('text', { class: 'gl', x: L - 12, y, 'text-anchor': 'end', 'font-style': 'italic', 'font-size': FS }, t)); }
+  });
+  root.append(labs);
+
+  // dots: area proportional to % expressing; dots under 1% omitted
+  const dots = sv('g', div ? { stroke: col.fg3, 'stroke-width': 0.5 } : { stroke: col.bg, 'stroke-width': 1 }), txt = sv('g', { 'font-size': 9, 'font-weight': 'bold', 'text-anchor': 'middle' });
+  DP.cells = { at, CELL, nG, nK, groups, genes, pct, mean };
+  for (let k = 0; k < nK; k++) for (let c = 0; c < nG; c++) {
+    const p = pct[k][c]; if (p < 1) continue;
+    const [x, y] = at(k, c), r = Math.max(1.5, RMAX * Math.sqrt(p / 100)), fill = rampAt(colorT[k][c]);
+    dots.append(sv('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(2), fill }));
+    if (DP.lab && r >= 8) txt.append(sv('text', { x, y: y + 3, fill: lum(fill) > 0.55 ? '#1a1e26' : '#ffffff' }, Math.round(p)));
+  }
+  root.append(dots, txt);
+  // frame
+  root.append(sv('rect', { x: L - 0.5, y: T - 0.5, width: PW + 1, height: PH + 1, fill: 'none', stroke: col.grid, 'stroke-width': 1 }));
+
+  // legends
+  const lx = L + PW + 28; let ly = T + 4;
+  const lg = sv('g', { 'font-size': 11, fill: col.fg2 });
+  lg.append(sv('text', { x: lx, y: ly, fill: col.fg, 'font-weight': 'bold' }, '% of cells expressing'));
+  ly += 12;
+  let cx = lx;
+  for (const p of [10, 25, 50, 75, 100]) {
+    const r = RMAX * Math.sqrt(p / 100);
+    lg.append(sv('circle', { cx: cx + RMAX, cy: ly + RMAX, r, fill: col.fg3 }), sv('text', { x: cx + RMAX, y: ly + 2 * RMAX + 14, 'text-anchor': 'middle' }, p));
+    cx += 2 * RMAX + 6;
+  }
+  ly += 2 * RMAX + 44;
+  lg.append(sv('text', { x: lx, y: ly, fill: col.fg, 'font-weight': 'bold' }, div ? 'Expression z-score' : DP.scale === 'gene' ? 'Mean expression' : 'Mean log expression'));
+  if (div || DP.scale === 'gene') lg.append(sv('text', { x: lx, y: ly + 14, fill: col.fg3, 'font-size': 10.5 }, div ? 'per gene, across groups' : 'scaled per gene'));
+  ly += div || DP.scale === 'gene' ? 24 : 12;
+  const gid = 'dpgrad';
+  const grad = sv('linearGradient', { id: gid, x1: 0, x2: 1, y1: 0, y2: 0 });
+  for (let i = 0; i <= 10; i++) grad.append(sv('stop', { offset: i / 10, 'stop-color': rampAt(i / 10) }));
+  lg.append(sv('defs', null, grad), sv('rect', { x: lx, y: ly, width: 130, height: 10, rx: 2, fill: `url(#${gid})` }));
+  if (div) lg.append(sv('text', { x: lx, y: ly + 24 }, `≤ −${ZCLIP}`), sv('text', { x: lx + 65, y: ly + 24, 'text-anchor': 'middle' }, '0'), sv('text', { x: lx + 130, y: ly + 24, 'text-anchor': 'end' }, `≥ ${ZCLIP}`));
+  else lg.append(sv('text', { x: lx, y: ly + 24 }, '0'), sv('text', { x: lx + 130, y: ly + 24, 'text-anchor': 'end' }, DP.scale === 'gene' ? '1' : gmax.toFixed(1)));
+  ly += 46;
+  if (!DP.custom.length) {
+    const rk = { ratio: 'pct ratio', pin: '% in group', z: 'Wilcoxon z', lfc: 'log₂FC' }[DP.rank];
+    for (const line of [`Ranked by ${rk}`, `≥ ${DP.min}% of group cells`, 'adj. P < 0.01, log₂FC ≥ 1']) { lg.append(sv('text', { x: lx, y: ly, fill: col.fg3, 'font-size': 10.5 }, line)); ly += 14; }
+  }
+  root.append(lg);
+}
+
+function dpCellAt(ev) {
+  const C = DP.cells; if (!C) return null;
+  const svg = $('#dotplot'), r = svg.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  for (let k = 0; k < C.nK; k++) for (let c = 0; c < C.nG; c++) {
+    const [cx, cy] = C.at(k, c);
+    if (Math.abs(x - cx) <= C.CELL / 2 && Math.abs(y - cy) <= C.CELL / 2) return { k, c, g: C.genes[k].g };
+  }
+  return null;
+}
+function dpHover(ev) {
+  const hit = dpCellAt(ev); if (!hit) return hideTip();
+  const C = DP.cells, G = C.groups[hit.c], j = G.rowOf[hit.g], own = C.genes[hit.k].G;
+  const kv = h('div', { class: 'kv' });
+  const rows = [['% expressing', C.pct[hit.k][hit.c].toFixed(1)], ['mean log expr.', C.mean[hit.k][hit.c].toFixed(2)]];
+  if (j >= 0) rows.push([`% in reference`, G.pout[j].toFixed(1)], ['pct ratio', (G.pin[j] / Math.max(G.pout[j], 1)).toFixed(1)], ['log₂FC vs ref', fmtN(G.lfc[j], 2)], ['adj. P', fmtP(G.mlq[j])]);
+  if (own) rows.push(['marker of', own.name]);
+  for (const [a, b] of rows) kv.append(h('span', { text: a }), h('span', { text: b }));
+  const tip = $('#tip');
+  tip.replaceChildren(h('div', { class: 'hl' }, h('span', { class: 'sw', style: `background:${G.color}` }), h('i', { class: 'gene', text: D.data.genes[hit.g] }), h('span', { style: 'font-weight:400;color:var(--fg2)', text: G.name })), kv);
+  tip.hidden = false;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let tx = ev.clientX + 16, ty = ev.clientY + 16;
+  if (tx + tw > innerWidth - 8) tx = ev.clientX - tw - 12;
+  if (ty + th > innerHeight - 8) ty = ev.clientY - th - 12;
+  tip.style.transform = `translate(${Math.max(8, tx)}px, ${Math.max(8, ty)}px)`;
+}
+function dpCsv() {
+  const C = DP.cells; if (!C) return;
+  const q = (s) => /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const lines = ['gene,marker_of,group,pct_expressing,mean_log_expr,pct_in_reference,pct_ratio,log2FC_vs_reference,neg_log10_adjP'];
+  C.genes.forEach(({ g, G: own }, k) => C.groups.forEach((G, c) => {
+    const j = G.rowOf[g];
+    lines.push([q(D.data.genes[g]), q(own ? own.name : ''), q(G.name), C.pct[k][c], C.mean[k][c],
+      j >= 0 ? G.pout[j] : '', j >= 0 ? (G.pin[j] / Math.max(G.pout[j], 1)).toFixed(3) : '', j >= 0 ? G.lfc[j] : '', j >= 0 ? G.mlq[j] : ''].join(','));
+  }));
+  download(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), dpName() + '.csv');
+}
+
+/* shared SVG -> file export (vector SVG, or PNG at 300 dpi for the on-screen size) */
+function svgExport(svgEl, base, kind) {
+  const clone = svgEl.cloneNode(true);
+  clone.querySelectorAll('.hover').forEach((e) => e.remove());
+  clone.setAttribute('xmlns', SVGNS);
+  const text = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+  if (kind === 'svg') return download(new Blob([text], { type: 'image/svg+xml' }), base + '.svg');
+  const k = 300 / 96, W = +svgEl.getAttribute('width'), H = +svgEl.getAttribute('height'), img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const g = c.getContext('2d'); g.scale(k, k); g.drawImage(img, 0, 0, W, H);
+    c.toBlob((b) => download(b, base + '.png'), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+}
+
+if (location.hash === '#markers') setTimeout(() => setView('de'), 0);
+if (location.hash === '#dotplot') setTimeout(() => setView('dp'), 0);
+
+boot().catch((e) => fail('Something went wrong', e.message));
+})();
+</script>
+</body>
+</html>

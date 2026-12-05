@@ -72,6 +72,13 @@ channels (Fiji: File > Save As > Tiff), keeping the 8-bit values and the channel
 - `abc_aging_atlas.md`: Allen Brain Cell Atlas aging dataset (Jin et al., 2025), used by `senescence_signatures`
 - `sea_ad.md`: SEA-AD multiregion single-nucleus RNA-seq, used by `senescence_signatures`
 
+## Spatial viewer
+
+[Open the Xenium atlas viewer](https://jsanzros.github.io/astrocyte-aging/spatial-viewer.html) to
+explore the mouse Xenium dataset in the browser: cell positions, cell types, gene expression and
+differential expression, with nothing to install. The viewer is `spatial-viewer.html` and reads its
+data from `data-spatial-viewer/`.
+
 ## License
 
 MIT; see `LICENSE`.
