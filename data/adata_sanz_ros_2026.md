@@ -14,9 +14,7 @@ adata = ad.read_h5ad("adata_sanz_ros_2026.h5ad")
 ## Xenium outputs
 
 Eight Xenium outputs on two slides. `Batch` identifies the output of each cell. Some outputs hold
-two sections; each section is one `sample_id`. Cell counts are those in this object. The raw
-outputs are deposited in the Stanford Digital Repository, one zip per output folder:
-https://doi.org/10.25740/yy071qf8518.
+two sections; each section is one `sample_id`. Cell counts are those in this object.
 
 | Batch | Slide | Xenium output folder | sample_id | Cells |
 |---|---|---|---|---|
@@ -32,18 +30,11 @@ https://doi.org/10.25740/yy071qf8518.
 Cell index (`obs_names`): `<cell_id>_<k>`, where `cell_id` is the Xenium cell ID and `k` the
 output, 0 to 7 for Batch A to H. `cell_id` alone is unique only within one output.
 
-## Cell selections (`regions.zip`)
+## Cell selections
 
-Cell selections exported from Xenium Explorer, deposited with the raw Xenium outputs as
-`regions.zip` (https://doi.org/10.25740/yy071qf8518). Each CSV starts with two comment lines (selection name and area). The `*_cells`
-files list the selected cells (`Cell ID` is the `cell_id` of that output); the coordinate files list
-the vertices of the drawn outline (`X`, `Y` in µm).
-
-| Files | Use |
-|---|---|
-| `regions/<region>_<slide>_<side>_cells.csv`, `..._coords.csv` | Cells of each section, and the outline drawn, for the outputs that hold two sections (Batch A, C, G, H); each selection is one `sample_id` |
-| `regions/region1_0066433_cells_toremove.csv` | Cells removed from Batch E before analysis |
-| `regions/hippocampus/*_cells_hippo.csv`, `*_coordinates_hippo.csv` | Cells inside the hippocampus outline of each section, and the outline; these define `in_hippocampus` |
+Cell selections drawn in Xenium Explorer separated the two sections of the outputs that hold two
+(Batch A, C, G, H; each selection is one `sample_id`), removed cells from Batch E before analysis,
+and outlined the hippocampus of each section; the hippocampus outlines define `in_hippocampus`.
 
 ## Samples
 
@@ -192,38 +183,7 @@ normalised to 1,000 per cell and log-transformed (`.raw.X`). The 2,000 most vari
 types, and cell types were subclustered (PCA, Harmony over `sample_id`, Leiden) and annotated into
 subtypes. Code: `notebooks/xenium_preprocessing.ipynb`.
 
-## Rebuilding the object from the Stanford Digital Repository files
-
-The raw Xenium outputs and the cell selections are at https://doi.org/10.25740/yy071qf8518.
-
-1. Follow the instructions in the Stanford Digital Repository record to download the files and recreate the eight
-   Xenium output folders and `regions/` in one folder.
-2. In the settings cell of `notebooks/xenium_preprocessing.ipynb`, set:
-
-```python
-XENIUM = {
-    "output-XETG00277__0066365__Region_1__20260430__194617": {
-        "1": "regions/region1_0066365_right_cells.csv",
-        "2": "regions/region1_0066365_left_cells.csv"},
-    "output-XETG00277__0066365__Region_2__20260430__194618": "3",
-    "output-XETG00277__0066365__Region_3__20260430__194618": {
-        "4": "regions/region3_0066365_up_cells.csv",
-        "5": "regions/region3_0066365_down_cells.csv"},
-    "output-XETG00277__0066365__Region_4__20260430__194618": "6",
-    "output-XETG00277__0066433__Region_1__20260430__194618": "7",
-    "output-XETG00277__0066433__Region_2__20260430__194618": "8",
-    "output-XETG00277__0066433__Region_3__20260430__194618": {
-        "9": "regions/region3_0066433_up_cells.csv",
-        "10": "regions/region3_0066433_down_cells.csv"},
-    "output-XETG00277__0066433__Region_4__20260430__194618": {
-        "11": "regions/region4_0066433_up_cells.csv",
-        "12": "regions/region4_0066433_down_cells.csv"},
-}
-REMOVE = {"output-XETG00277__0066433__Region_1__20260430__194618":
-          "regions/region1_0066433_cells_toremove.csv"}
-```
-
-3. Sex and age per `sample_id` are in the Samples table above.
+## Annotation names
 
 Cluster and subtype names are given by hand in the notebook (`LABELS`, `SUB_LABELS`), so a rerun
 needs its clusters named again. The notebook stores them as `cell_type`, `subtype` and
