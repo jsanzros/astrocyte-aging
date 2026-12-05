@@ -74,6 +74,8 @@ channels (Fiji: File > Save As > Tiff), keeping the 8-bit values and the channel
 
 ## Spatial viewer
 
+[![Xenium atlas viewer: 813,252 cells across 12 coronal brain sections at 6, 12 and 24 months, coloured by cell type, with the UMAP alongside](data-spatial-viewer/teaser.png)](https://jsanzros.github.io/astrocyte-aging/spatial-viewer.html)
+
 [Open the Xenium atlas viewer](https://jsanzros.github.io/astrocyte-aging/spatial-viewer.html) to
 explore the mouse Xenium dataset in the browser: cell positions, cell types, gene expression and
 differential expression, with nothing to install. The viewer is `spatial-viewer.html` and reads its
