@@ -68,7 +68,7 @@ channels (Fiji: File > Save As > Tiff), keeping the 8-bit values and the channel
 
 `data/` describes the datasets the notebooks were run on in the paper:
 
-- `adata_sanz_ros_2026.md`: the annotated Xenium object (output of `xenium_preprocessing`)
+- `adata_sanz_ros_2026.md`: the annotated Xenium object (output of `xenium_preprocessing`), downloadable from Zenodo: https://doi.org/10.5281/zenodo.24847335
 - `abc_aging_atlas.md`: Allen Brain Cell Atlas aging dataset (Jin et al., 2025), used by `senescence_signatures`
 - `sea_ad.md`: SEA-AD multiregion single-nucleus RNA-seq, used by `senescence_signatures`
 
@@ -79,7 +79,7 @@ channels (Fiji: File > Save As > Tiff), keeping the 8-bit values and the channel
 [Open the Xenium atlas viewer](https://jsanzros.github.io/astrocyte-aging/spatial-viewer.html) to
 explore the mouse Xenium dataset in the browser: cell positions, cell types, gene expression and
 differential expression, with nothing to install. The viewer is `spatial-viewer.html` and reads its
-data from `data-spatial-viewer/`.
+data from `data-spatial-viewer/`. The same viewer and data are also on Zenodo (https://doi.org/10.5281/zenodo.24847335) for offline use.
 
 ## License
 

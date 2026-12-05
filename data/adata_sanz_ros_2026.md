@@ -4,6 +4,8 @@ Xenium spatial transcriptomics of the mouse brain across aging: one brain sectio
 C57BL/6J mice (The Jackson Laboratory, stock 000664) at 6, 12 and 24 months, two males and two
 females per age. 813,252 cells x 5,063 genes, 9.47 GB.
 
+Download: Zenodo, https://doi.org/10.5281/zenodo.24847335.
+
 ```python
 import anndata as ad
 adata = ad.read_h5ad("adata_sanz_ros_2026.h5ad")
