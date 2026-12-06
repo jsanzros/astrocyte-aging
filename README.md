@@ -81,6 +81,11 @@ explore the mouse Xenium dataset in the browser: cell positions, cell types, gen
 differential expression, with nothing to install. The viewer is `spatial-viewer.html` and reads its
 data from `data-spatial-viewer/`. The same viewer and data are also on Zenodo (https://doi.org/10.5281/zenodo.24847335) for offline use.
 
+## Citation
+
+- Code: https://doi.org/10.5281/zenodo.24907891
+- Data: https://doi.org/10.5281/zenodo.24847335
+
 ## License
 
 MIT; see `LICENSE`.
